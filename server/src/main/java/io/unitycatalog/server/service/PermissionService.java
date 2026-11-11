@@ -33,6 +33,7 @@ import io.unitycatalog.server.persist.CatalogRepository;
 import io.unitycatalog.server.persist.CredentialRepository;
 import io.unitycatalog.server.persist.ExternalLocationRepository;
 import io.unitycatalog.server.persist.FunctionRepository;
+import io.unitycatalog.server.persist.GroupRepository;
 import io.unitycatalog.server.persist.MetastoreRepository;
 import io.unitycatalog.server.persist.ModelRepository;
 import io.unitycatalog.server.persist.Repositories;
@@ -57,6 +58,7 @@ public class PermissionService implements UnityCatalogRestService {
   private final boolean strictPrivilegeChecks;
   private final MetastoreRepository metastoreRepository;
   private final UserRepository userRepository;
+  private final GroupRepository groupRepository;
   private final CatalogRepository catalogRepository;
   private final SchemaRepository schemaRepository;
   private final TableRepository tableRepository;
@@ -74,6 +76,7 @@ public class PermissionService implements UnityCatalogRestService {
     this.strictPrivilegeChecks = serverProperties.isStrictPrivilegeChecksEnabled();
     this.metastoreRepository = repositories.getMetastoreRepository();
     this.userRepository = repositories.getUserRepository();
+    this.groupRepository = repositories.getGroupRepository();
     this.catalogRepository = repositories.getCatalogRepository();
     this.schemaRepository = repositories.getSchemaRepository();
     this.tableRepository = repositories.getTableRepository();
@@ -242,7 +245,7 @@ public class PermissionService implements UnityCatalogRestService {
                           .filter(Objects::nonNull)
                           .toList();
                   return new PrivilegeAssignment()
-                      .principal(userRepository.getUser(entry.getKey().toString()).getEmail())
+                      .principal(principalName(entry.getKey()))
                       .privileges(privileges);
                 })
             .filter(assignment -> !assignment.getPrivileges().isEmpty())
@@ -346,20 +349,15 @@ public class PermissionService implements UnityCatalogRestService {
     validateAddedPrivileges(securableType, changes, strictPrivilegeChecks);
     // Every principal is resolved before the first grant is written, so a rejected request changes
     // nothing.
-    Map<String, UUID> principalIdsByEmail =
+    Map<String, UUID> principalIdsByName =
         changes.stream()
             .map(PermissionsChange::getPrincipal)
             .distinct()
-            .collect(
-                Collectors.toMap(
-                    email -> email,
-                    email ->
-                        UUID.fromString(
-                            Objects.requireNonNull(userRepository.getUserByEmail(email).getId()))));
+            .collect(Collectors.toMap(principal -> principal, this::principalId));
     Set<UUID> principalIds = new HashSet<>();
     changes.forEach(
         change -> {
-          UUID principalId = principalIdsByEmail.get(change.getPrincipal());
+          UUID principalId = principalIdsByName.get(change.getPrincipal());
           principalIds.add(principalId);
           change
               .getAdd()
@@ -393,7 +391,7 @@ public class PermissionService implements UnityCatalogRestService {
                           .filter(Objects::nonNull)
                           .toList();
                   return new PrivilegeAssignment()
-                      .principal(userRepository.getUser(entry.getKey().toString()).getEmail())
+                      .principal(principalName(entry.getKey()))
                       .privileges(privileges);
                 })
             .filter(assignment -> !assignment.getPrivileges().isEmpty())
@@ -424,6 +422,34 @@ public class PermissionService implements UnityCatalogRestService {
           "remove must be a list of privileges, without null.");
     }
     return changes;
+  }
+
+  /**
+   * Resolves a grant's principal: a user's email first, then a group's name, so a group named like
+   * a user's email never takes that user's grants. A name that is neither fails as before, with the
+   * user lookup's NOT_FOUND.
+   */
+  private UUID principalId(String name) {
+    try {
+      return UUID.fromString(Objects.requireNonNull(userRepository.getUserByEmail(name).getId()));
+    } catch (BaseException e) {
+      if (e.getErrorCode() != ErrorCode.NOT_FOUND) {
+        throw e;
+      }
+      return groupRepository.findGroupIdByName(name).orElseThrow(() -> e);
+    }
+  }
+
+  /** Names a grant's principal: a user's email, else a group's name; else the user's NOT_FOUND. */
+  private String principalName(UUID id) {
+    try {
+      return userRepository.getUser(id.toString()).getEmail();
+    } catch (BaseException e) {
+      if (e.getErrorCode() != ErrorCode.NOT_FOUND) {
+        throw e;
+      }
+      return groupRepository.findGroupName(id).orElseThrow(() -> e);
+    }
   }
 
   /** Validates additions only, so grants saved on invalid object types can still be removed. */
