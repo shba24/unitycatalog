@@ -418,6 +418,21 @@ public class ExternalLocationUtilsTest {
   }
 
   @Test
+  public void allocationLockToleratesDuplicateMetastoreRows() {
+    session.beginTransaction();
+    for (int i = 0; i < 2; i++) {
+      MetastoreDAO metastore = new MetastoreDAO();
+      metastore.setId(UUID.randomUUID());
+      session.persist(metastore);
+    }
+    session.getTransaction().commit();
+    session.beginTransaction();
+    assertThat(session.createQuery("FROM MetastoreDAO", MetastoreDAO.class).list()).hasSize(2);
+    ExternalLocationUtils.lockStorageAllocation(session);
+    session.getTransaction().rollback();
+  }
+
+  @Test
   public void testPendingCleanupIsRejectedBeforePathFallback() {
     session.beginTransaction();
     ExternalLocationDAO externalLocation =
