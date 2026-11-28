@@ -160,6 +160,48 @@ public class MetadataServiceTest {
   }
 
   @ParameterizedTest
+  @ValueSource(strings = {"%2F", "%2f", "%2F%2F"})
+  public void emptyLiteralSlashEscapeRootCanVendAfterRegistration(String key) throws Exception {
+    String bucket = "registration-literal-root";
+    try {
+      mockS3Client.createBucket(builder -> builder.bucket(bucket));
+    } catch (RuntimeException alreadyExists) {
+      // The static S3Mock is shared across parameterized invocations.
+    }
+    String tableLocation = "s3://" + bucket + "/" + key;
+    TableMetadata original;
+    try (var fileIO = new S3FileIO(S3_MOCK::createS3ClientV2)) {
+      original =
+          IcebergTestUtils.createTable(
+                  tableLocation,
+                  new Schema(Types.NestedField.required(1, "id", Types.LongType.get())),
+                  Map.of(),
+                  fileIO)
+              .operations()
+              .current();
+    }
+    when(mockFileOperations.getFileIO(any()))
+        .thenAnswer(invocation -> new S3FileIO(S3_MOCK::createS3ClientV2));
+    TableMetadata registered =
+        metadataService.readRegistrationMetadata(
+            MetadataService.registrationMetadataLocation(original.metadataFileLocation()),
+            NormalizedURL.from("s3://" + bucket));
+    // registerTable returns table config built by vending credentials for the table root.
+    CloudCredentialVendor cloudVendor = mock();
+    when(cloudVendor.vendCredential(any())).thenReturn(new TemporaryCredentials());
+    var vendor =
+        new StorageCredentialVendorImpl(
+            cloudVendor, mock(ExternalLocationUtils.class), mock(ServerProperties.class));
+    assertThatCode(
+            () ->
+                vendor.vendCredential(
+                    NormalizedURL.from(registered.location()),
+                    CredentialContext.READ_WRITE,
+                    CredentialUse.SERVER))
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
   @CsvSource({
     "data,/data/./record.avro",
     "delete,/data//delete.avro",
