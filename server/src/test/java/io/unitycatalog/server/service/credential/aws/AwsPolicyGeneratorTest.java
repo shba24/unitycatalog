@@ -109,6 +109,24 @@ public class AwsPolicyGeneratorTest {
         .containsExactly(expectedPath, expectedPath + "/", expectedPath + "/*");
   }
 
+  @ParameterizedTest
+  @CsvSource({"sales%20data", "a%2Fb"})
+  public void testPolicyCoversKeyOfHadoopPathBuiltFromUri(String storedPath) throws Exception {
+    // examples/cli VolumeCli builds `new Path(URI.create(location))`, whose getPath() decodes.
+    String key =
+        new org.apache.hadoop.fs.Path(java.net.URI.create("s3a://test-bucket/" + storedPath))
+            .toUri()
+            .getPath()
+            .substring(1);
+    String policy =
+        AwsPolicyGenerator.generatePolicy(
+            Set.of(SELECT), List.of(NormalizedURL.from("s3://test-bucket/" + storedPath)));
+
+    assertThat(JSON_MAPPER.readTree(policy).get("Statement").get(0).get("Resource"))
+        .map(JsonNode::asText)
+        .contains("arn:aws:s3:::test-bucket/" + key);
+  }
+
   @Test
   public void testS3CompatiblePolicyUsesAwsPartitionAndOmitsKms() throws Exception {
     // A non-AWS role ARN format must not leak into the S3 resource ARNs these stores expect.
