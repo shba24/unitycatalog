@@ -1089,6 +1089,31 @@ public class IcebergRegisterTableTest extends BaseServerTest {
         .isNull();
   }
 
+  @Test
+  public void registrationCredentialFailureAllowsRetry() throws Exception {
+    Path file = writeMetadata(externalRoot.resolve("cred_fail"));
+    AtomicInteger calls = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              if (calls.incrementAndGet() == 1) {
+                throw new io.unitycatalog.server.exception.BaseException(
+                    io.unitycatalog.server.exception.ErrorCode.UNAVAILABLE, "vending down");
+              }
+              return invocation.callRealMethod();
+            })
+        .when(fileOperations)
+        .getFileIOConfig(any(), any(), any());
+    assertIcebergApiException(
+        () -> client.registerTable(CATALOG, NAMESPACE, request("cred_fail", file.toString())),
+        503,
+        "vending down");
+    // The first attempt failed, so a retry of the identical request should be able to succeed.
+    Throwable retry =
+        org.assertj.core.api.Assertions.catchThrowable(
+            () -> client.registerTable(CATALOG, NAMESPACE, request("cred_fail", file.toString())));
+    assertThat(retry).as("retry of identical request after credential failure").isNull();
+  }
+
   private static RegisterTableRequest request(String name, String location) {
     return ImmutableRegisterTableRequest.builder().name(name).metadataLocation(location).build();
   }
