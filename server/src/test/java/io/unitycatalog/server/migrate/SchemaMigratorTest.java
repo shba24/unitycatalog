@@ -1,6 +1,7 @@
 package io.unitycatalog.server.migrate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -1375,6 +1376,30 @@ public class SchemaMigratorTest {
     assertThat(out.toString(StandardCharsets.UTF_8)).contains("not enforced");
     assertThatThrownBy(migrator::upgradeSchema).isInstanceOf(IllegalStateException.class);
     assertThat(migrator.recordedVersion()).isEqualTo("16");
+  }
+
+  @Test
+  void startsOnACurrentMySqlDatabaseWithADisabledCredentialsCheck() throws Exception {
+    assumeTrue(db.jdbcUrl().startsWith("jdbc:mysql:"), "NOT ENFORCED checks are a MySQL feature");
+    SchemaMigrator migrator = new SchemaMigrator(db.dataSource());
+    migrator.upgradeSchema();
+    migrator.requireCurrentSchema();
+    String check;
+    try (Connection conn = db.dataSource().getConnection();
+        java.sql.Statement st = conn.createStatement();
+        java.sql.ResultSet rs =
+            st.executeQuery(
+                "SELECT constraint_name FROM information_schema.table_constraints"
+                    + " WHERE table_schema = database() AND table_name = 'uc_credentials'"
+                    + " AND constraint_type = 'CHECK' LIMIT 1")) {
+      assertThat(rs.next()).isTrue();
+      check = rs.getString(1);
+    }
+    UpgradeTestUtils.execute(
+        db, "ALTER TABLE uc_credentials ALTER CHECK " + check + " NOT ENFORCED");
+
+    assertThatCode(new SchemaMigrator(db.dataSource())::requireCurrentSchema)
+        .doesNotThrowAnyException();
   }
 
   @Test
