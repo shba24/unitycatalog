@@ -407,4 +407,29 @@ public class S3BucketRegionsTest {
     now.addAndGet(S3BucketRegions.FAILURE_RETRY_DELAY.toMillis());
     assertThat(retrying.getS3CompatibleRegion(S3_ENDPOINT, "bucket")).isEqualTo("eu-test-1");
   }
+
+  @Test
+  public void testLookupAgainstStorageThatDoesNotAnswerIsCappedAtTenSeconds() throws Exception {
+    try (java.net.ServerSocket silent = new java.net.ServerSocket(0)) {
+      Thread acceptor =
+          new Thread(
+              () -> {
+                try {
+                  java.net.Socket c = silent.accept();
+                  c.getInputStream().read(new byte[8192]);
+                  Thread.sleep(60_000);
+                } catch (Exception e) {
+                  // the test ended; nothing to answer
+                  Thread.currentThread().interrupt();
+                }
+              });
+      acceptor.setDaemon(true);
+      acceptor.start();
+      S3BucketRegions real = new S3BucketRegions();
+      long start = System.nanoTime();
+      real.getS3CompatibleRegion("http://localhost:" + silent.getLocalPort(), "bucket");
+      Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+      assertThat(elapsed).isLessThanOrEqualTo(Duration.ofSeconds(10));
+    }
+  }
 }
