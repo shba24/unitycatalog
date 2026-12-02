@@ -20,6 +20,7 @@ import io.unitycatalog.server.persist.dao.TableInfoDAO;
 import io.unitycatalog.server.sdk.catalog.SdkCatalogOperations;
 import io.unitycatalog.server.sdk.schema.SdkSchemaOperations;
 import io.unitycatalog.server.sdk.tables.SdkTableOperations;
+import io.unitycatalog.server.testdatabase.TestDatabase;
 import io.unitycatalog.server.utils.TestUtils;
 import java.util.Map;
 import java.util.Optional;
@@ -190,6 +191,33 @@ public class SdkRenameTableTest extends DeltaBaseTableCRUDTestEnv {
                 }),
         DeltaErrorType.NO_SUCH_TABLE_EXCEPTION,
         "Table not found");
+  }
+
+  /** A rename that waits while another table takes the target name gets ALREADY_EXISTS. */
+  @Test
+  public void renameWaitingBehindATakeOfTheTargetNameConflicts() throws Exception {
+    Handle source = createDeltaManaged("renameTakeSource", Map.of());
+    Handle other = createDeltaManaged("renameTakeOther", Map.of());
+
+    TestUtils.assertDeltaApiException(
+        () ->
+            runBlockedByHeldWrite(
+                held -> {
+                  TestDatabase.setColumn(
+                      held, TableInfoDAO.class, other.tableId(), "name", "renameTakeTarget");
+                  TestDatabase.setColumn(
+                      held, TableInfoDAO.class, source.tableId(), "comment", "held");
+                },
+                () -> {
+                  deltaTablesApi.renameTable(
+                      TestUtils.CATALOG_NAME,
+                      TestUtils.SCHEMA_NAME,
+                      "renameTakeSource",
+                      new DeltaRenameTableRequest().newName("renameTakeTarget"));
+                  return null;
+                }),
+        DeltaErrorType.ALREADY_EXISTS_EXCEPTION,
+        "Table already exists");
   }
 
   /** A commit that lands while a rename waits keeps its columns. */
