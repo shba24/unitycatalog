@@ -407,4 +407,25 @@ public class S3BucketRegionsTest {
     now.addAndGet(S3BucketRegions.FAILURE_RETRY_DELAY.toMillis());
     assertThat(retrying.getS3CompatibleRegion(S3_ENDPOINT, "bucket")).isEqualTo("eu-test-1");
   }
+
+  @Test
+  void testTransientDiscoveryCommentPromisesIcebergPostRetry() throws Exception {
+    // awsFailed's comment says the client silently retries the transient 500. Iceberg's pinned
+    // retry strategy is what an Iceberg create-table POST goes through.
+    Class<?> strategyClass =
+        Class.forName("org.apache.iceberg.rest.ExponentialHttpRequestRetryStrategy");
+    java.lang.reflect.Constructor<?> constructor = strategyClass.getDeclaredConstructor(int.class);
+    constructor.setAccessible(true);
+    org.apache.hc.client5.http.HttpRequestRetryStrategy strategy =
+        (org.apache.hc.client5.http.HttpRequestRetryStrategy) constructor.newInstance(5);
+    for (String method : List.of("GET", "POST")) {
+      org.apache.hc.client5.http.protocol.HttpClientContext context =
+          org.apache.hc.client5.http.protocol.HttpClientContext.create();
+      context.setRequest(new org.apache.hc.core5.http.message.BasicHttpRequest(method, "/v1/x"));
+      boolean retried =
+          strategy.retryRequest(
+              new org.apache.hc.core5.http.message.BasicHttpResponse(500), 1, context);
+      assertThat(retried).as("500 on " + method + " is retried").isTrue();
+    }
+  }
 }
