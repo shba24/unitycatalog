@@ -219,6 +219,37 @@ public class SdkRenameTableTest extends DeltaBaseTableCRUDTestEnv {
     }
   }
 
+  /** A rename that waits behind a take of its target name sees the new owner and conflicts. */
+  @Test
+  public void renameWaitingBehindATakeOfTheTargetNameConflicts() throws Exception {
+    Handle source = createDeltaManaged("renameTakeSource", Map.of());
+    Handle other = createDeltaManaged("renameTakeOther", Map.of());
+
+    TestUtils.assertDeltaApiException(
+        () ->
+            runBlockedByHeldWrite(
+                held -> {
+                  held.createMutationQuery("update TableInfoDAO set name = :n where id = :id")
+                      .setParameter("n", "renameTakeTarget")
+                      .setParameter("id", other.tableId())
+                      .executeUpdate();
+                  held.createMutationQuery("update TableInfoDAO set updatedBy = :u where id = :id")
+                      .setParameter("u", "held")
+                      .setParameter("id", source.tableId())
+                      .executeUpdate();
+                },
+                () -> {
+                  deltaTablesApi.renameTable(
+                      TestUtils.CATALOG_NAME,
+                      TestUtils.SCHEMA_NAME,
+                      "renameTakeSource",
+                      new DeltaRenameTableRequest().newName("renameTakeTarget"));
+                  return null;
+                }),
+        DeltaErrorType.ALREADY_EXISTS_EXCEPTION,
+        "already exists");
+  }
+
   private static void assertTableStateUnchanged(
       DeltaLoadTableResponse originalTable, DeltaLoadTableResponse currentTable) {
     assertThat(currentTable.getMetadata().getTableUuid())
