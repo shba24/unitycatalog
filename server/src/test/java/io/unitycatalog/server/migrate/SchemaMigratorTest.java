@@ -1120,6 +1120,24 @@ public class SchemaMigratorTest {
   }
 
   @Test
+  void allowsV17CheckNameUsedByAnotherApplicationsForeignKey() {
+    assumeTrue(
+        db.jdbcUrl().startsWith("jdbc:mysql:"), "MySQL keeps foreign key and CHECK names apart");
+    UpgradeTestUtils.execute(db, "CREATE TABLE other_parent (id INT PRIMARY KEY)");
+    UpgradeTestUtils.execute(
+        db,
+        "CREATE TABLE other_child (x INT, CONSTRAINT uc_functions_data_type_range"
+            + " FOREIGN KEY (x) REFERENCES other_parent (id))");
+    SchemaMigrator migrator = new SchemaMigrator(db.dataSource());
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+    assertThat(migrator.checkSchema(new PrintStream(out, true, StandardCharsets.UTF_8)))
+        .describedAs(out.toString(StandardCharsets.UTF_8))
+        .isZero();
+    assertThat(migrator.upgradeSchema()).isEqualTo(releaseSteps(migrator));
+  }
+
+  @Test
   void dropRangeCheckHandlesRenamedCheckConstraint() throws SQLException {
     UpgradeTestUtils.migrateTo(db, "16");
     DatabaseKind kind = DatabaseKind.of(db.dataSource());
