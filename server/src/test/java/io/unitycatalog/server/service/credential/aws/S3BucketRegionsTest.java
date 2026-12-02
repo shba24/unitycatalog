@@ -281,6 +281,26 @@ public class S3BucketRegionsTest {
     verify(s3, times(7)).headBucket(any(HeadBucketRequest.class));
   }
 
+  @ParameterizedTest(name = "aws={0}")
+  @ValueSource(booleans = {true, false})
+  public void testRecheckAnsweredWith404CarryingARegionFollowsTheJavadoc(boolean isAws) {
+    // The class Javadoc says a 404 recheck drops the reported region on S3-compatible storage and
+    // keeps it on AWS, whatever the header says.
+    when(s3.headBucket(any(HeadBucketRequest.class)))
+        .thenReturn(HeadBucketResponse.builder().bucketRegion("eu-central-1").build())
+        .thenThrow(s3Exception(404, "ap-south-1"));
+    AtomicLong now = new AtomicLong();
+    S3BucketRegions rechecking = new S3BucketRegions(() -> builder, now::get);
+    assertThat(lookup(rechecking, isAws)).isEqualTo("eu-central-1");
+    now.addAndGet(S3BucketRegions.REPORTED_REGION_TTL.toMillis());
+    assertThat(lookup(rechecking, isAws))
+        .isEqualTo(isAws ? "eu-central-1" : S3BucketRegions.DEFAULT_S3_COMPATIBLE_REGION);
+  }
+
+  private static String lookup(S3BucketRegions r, boolean isAws) {
+    return isAws ? r.getAwsRegion("bucket") : r.getS3CompatibleRegion(S3_ENDPOINT, "bucket");
+  }
+
   /** The ways an AWS recheck can fail, and the error once no region is known. */
   private static Stream<Arguments> awsRecheckFailures() {
     return Stream.of(
