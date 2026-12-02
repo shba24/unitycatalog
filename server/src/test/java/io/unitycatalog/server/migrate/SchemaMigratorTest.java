@@ -1258,6 +1258,57 @@ public class SchemaMigratorTest {
   }
 
   @Test
+  void upgradesWhenTheOldDataTypeCheckHoldsTheNameV19Creates() throws SQLException {
+    UpgradeTestUtils.migrateTo(db, "16");
+    boolean isMysql = db.jdbcUrl().startsWith("jdbc:mysql:");
+    org.junit.jupiter.api.Assumptions.assumeFalse(db.jdbcUrl().startsWith("jdbc:postgresql:"));
+    String oldName;
+    String clause;
+    try (Connection conn = db.dataSource().getConnection();
+        java.sql.Statement st = conn.createStatement();
+        java.sql.ResultSet rs =
+            st.executeQuery(
+                isMysql
+                    ? "SELECT tc.CONSTRAINT_NAME, cc.CHECK_CLAUSE"
+                        + " FROM information_schema.TABLE_CONSTRAINTS tc"
+                        + " JOIN information_schema.CHECK_CONSTRAINTS cc"
+                        + " ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA"
+                        + " AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME"
+                        + " WHERE tc.CONSTRAINT_SCHEMA = DATABASE()"
+                        + " AND tc.TABLE_NAME = 'uc_functions' AND tc.CONSTRAINT_TYPE = 'CHECK'"
+                        + " AND cc.CHECK_CLAUSE LIKE '%data_type%'"
+                    : "SELECT tc.CONSTRAINT_NAME, cc.CHECK_CLAUSE"
+                        + " FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc"
+                        + " JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS cc"
+                        + " ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA"
+                        + " AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME"
+                        + " WHERE tc.CONSTRAINT_SCHEMA = SCHEMA()"
+                        + " AND tc.TABLE_NAME = 'UC_FUNCTIONS' AND tc.CONSTRAINT_TYPE = 'CHECK'"
+                        + " AND UPPER(cc.CHECK_CLAUSE) LIKE '%DATA_TYPE%'")) {
+      assertThat(rs.next()).isTrue();
+      oldName = rs.getString(1);
+      clause = rs.getString(2);
+      assertThat(rs.next()).isFalse();
+    }
+    UpgradeTestUtils.execute(
+        db,
+        "ALTER TABLE uc_functions DROP "
+            + (isMysql ? "CHECK `" + oldName + "`" : "CONSTRAINT \"" + oldName + "\""));
+    UpgradeTestUtils.execute(
+        db,
+        "ALTER TABLE uc_functions ADD CONSTRAINT uc_function_params_type_name_range CHECK ("
+            + clause
+            + ")");
+
+    SchemaMigrator migrator = new SchemaMigrator(db.dataSource());
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    assertThat(migrator.checkSchema(new PrintStream(out, true, StandardCharsets.UTF_8)))
+        .describedAs(out.toString(StandardCharsets.UTF_8))
+        .isZero();
+    assertThat(migrator.upgradeSchema()).isEqualTo(releaseSteps(migrator) - 16);
+  }
+
+  @Test
   void refusesWhenAnotherUcTableAlreadyUsesReplacementCheckName() throws SQLException {
     UpgradeTestUtils.migrateTo(db, "16");
     String targetName = "uc_function_params_type_name_range";
