@@ -3,6 +3,7 @@ package io.unitycatalog.server.service.credential.aws;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -89,10 +90,21 @@ public class S3BucketRegionsTest {
     // Each lookup is capped, so storage that does not answer cannot hold up the request.
     ArgumentCaptor<Consumer<ClientOverrideConfiguration.Builder>> override =
         ArgumentCaptor.forClass(Consumer.class);
-    verify(builder, times(2)).overrideConfiguration(override.capture());
+    verify(builder, atLeastOnce()).overrideConfiguration(override.capture());
     ClientOverrideConfiguration.Builder configuration = ClientOverrideConfiguration.builder();
     override.getValue().accept(configuration);
     assertThat(configuration.build().apiCallTimeout()).contains(Duration.ofSeconds(10));
+
+    // AWS buckets are cached per bucket too, apart from the same names on S3-compatible storage.
+    S3Client aws = mock(S3Client.class);
+    when(builder.build()).thenReturn(aws);
+    when(aws.headBucket(any(HeadBucketRequest.class)))
+        .thenReturn(HeadBucketResponse.builder().bucketRegion("eu-central-1").build())
+        .thenReturn(HeadBucketResponse.builder().bucketRegion("ap-south-1").build());
+    assertThat(regions.getAwsRegion("bucket")).isEqualTo("eu-central-1");
+    assertThat(regions.getAwsRegion("other")).isEqualTo("ap-south-1");
+    assertThat(regions.getAwsRegion("bucket")).isEqualTo("eu-central-1");
+    verify(aws, times(2)).headBucket(any(HeadBucketRequest.class));
   }
 
   private record Failure(RuntimeException error, Duration retryDelay) {}

@@ -232,12 +232,12 @@ public class S3BucketRegions {
     }
     Long retryAfter = retryAfterMs.getIfPresent(storageBucket);
     if (retryAfter != null && now < retryAfter) {
-      // The two caches evict apart: an AWS bucket has no default, so without the reported region
-      // it is asked again rather than given the default of S3-compatible storage.
       // The region already read: a second read could miss an entry evicted in between.
       if (reported != null) {
         return Optional.of(reported.region());
       }
+      // The two caches evict apart: an AWS bucket has no default, so without the reported region
+      // it is asked again rather than given the default of S3-compatible storage.
       if (!storageBucket.isAws()) {
         return Optional.of(DEFAULT_S3_COMPATIBLE_REGION);
       }
