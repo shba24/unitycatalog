@@ -1120,6 +1120,27 @@ public class SchemaMigratorTest {
   }
 
   @Test
+  void upgradesMySqlWhenAnotherApplicationsForeignKeyHasV17CheckName() {
+    assumeTrue(
+        db.jdbcUrl().startsWith("jdbc:mysql:"),
+        "only MySQL keeps foreign keys and CHECKs in separate namespaces");
+    UpgradeTestUtils.migrateTo(db, "16");
+    UpgradeTestUtils.execute(db, "CREATE TABLE other_parent (id INT PRIMARY KEY)");
+    UpgradeTestUtils.execute(db, "CREATE TABLE other_child (x INT)");
+    UpgradeTestUtils.execute(
+        db,
+        "ALTER TABLE other_child ADD CONSTRAINT uc_functions_data_type_range"
+            + " FOREIGN KEY (x) REFERENCES other_parent (id)");
+
+    SchemaMigrator migrator = new SchemaMigrator(db.dataSource());
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    assertThat(migrator.checkSchema(new PrintStream(out, true, StandardCharsets.UTF_8)))
+        .describedAs(out.toString(StandardCharsets.UTF_8))
+        .isZero();
+    assertThat(migrator.upgradeSchema()).isEqualTo(releaseSteps(migrator) - 16);
+  }
+
+  @Test
   void dropRangeCheckHandlesRenamedCheckConstraint() throws SQLException {
     UpgradeTestUtils.migrateTo(db, "16");
     DatabaseKind kind = DatabaseKind.of(db.dataSource());
