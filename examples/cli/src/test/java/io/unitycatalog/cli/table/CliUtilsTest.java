@@ -18,6 +18,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 public class CliUtilsTest {
+  @ParameterizedTest
+  @CsvSource({"GEOMETRY, geometry(OGC:CRS84)", "GEOGRAPHY, geography(OGC:CRS84)"})
+  public void testGeoColumnRetainsCoordinateReferenceSystem(String type, String expected) {
+    List<ColumnInfo> columns = CliUtils.parseColumns("shape " + type + "(OGC:CRS84)");
+    assertThat(columns.get(0).getTypeText()).isEqualTo(expected);
+    assertThat(columns.get(0).getTypeJson()).contains(expected);
+  }
+
   @Test
   public void testParseDecimalColumns() {
     List<ColumnInfo> columns =
