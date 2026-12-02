@@ -337,6 +337,27 @@ public class S3BucketRegionsTest {
     verify(s3, times(4)).headBucket(any(HeadBucketRequest.class));
   }
 
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"none", "eu central 1"})
+  public void testClassDocumentationRetainsRegionOnSuccessfulRecheckWithoutUsableRegion(
+      String recheckRegion) {
+    // The class Javadoc says a failed recheck keeps the reported region, and lists two differences
+    // between AWS and S3-compatible storage. A recheck answered with no usable region is a third.
+    when(s3.headBucket(any(HeadBucketRequest.class)))
+        .thenReturn(HeadBucketResponse.builder().bucketRegion("eu-central-1").build())
+        .thenReturn(
+            recheckRegion.equals("none")
+                ? HeadBucketResponse.builder().build()
+                : HeadBucketResponse.builder().bucketRegion(recheckRegion).build());
+    AtomicLong now = new AtomicLong();
+    S3BucketRegions compatible = new S3BucketRegions(() -> builder, now::get);
+    assertThat(compatible.getS3CompatibleRegion(S3_ENDPOINT, "bucket")).isEqualTo("eu-central-1");
+    now.addAndGet(S3BucketRegions.REPORTED_REGION_TTL.toMillis());
+    assertThat(compatible.getS3CompatibleRegion(S3_ENDPOINT, "bucket"))
+        .as("S3-compatible storage keeps the reported region, as the class documentation says")
+        .isEqualTo("eu-central-1");
+  }
+
   @Test
   public void testAwsBucketWithoutAKnownRegionHasNoDefault() {
     AtomicLong now = new AtomicLong();
