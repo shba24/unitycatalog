@@ -268,6 +268,31 @@ public class OpaInputBuilderTest {
     assertNotFound(user.getId(), TABLE, missingCatalogTable.getId(), missingId);
   }
 
+  @Test
+  void missingCapturedHierarchyIsDeniedAsDocumented() {
+    TableHierarchy hierarchy =
+        new TableHierarchy(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "gone",
+            "gone_catalog",
+            "gone_schema");
+    for (SecurableType type : List.of(TABLE, SCHEMA, CATALOG)) {
+      UUID id =
+          switch (type) {
+            case TABLE -> hierarchy.tableId();
+            case SCHEMA -> hierarchy.schemaId();
+            default -> hierarchy.catalogId();
+          };
+      assertThatExceptionOfType(BaseException.class)
+          .as("captured %s whose rows no longer exist", type)
+          .isThrownBy(() -> inputBuilder.build(user.getId(), type, id, hierarchy))
+          .satisfies(
+              exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+  }
+
   private static Map<String, String> identity(SecurableType type, IdentifiableDAO resource) {
     return Map.of(
         "id", resource.getId().toString(), "type", type.name(), "name", resource.getName());
