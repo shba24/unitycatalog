@@ -454,4 +454,14 @@ class ResultFilterTest {
         .hasRootCauseInstanceOf(IllegalStateException.class)
         .hasRootCauseMessage("Authorization failed");
   }
+
+  @Test
+  void legacyIsListElementIsStillDeclared() {
+    assertThat(
+            java.util.Arrays.stream(
+                    io.unitycatalog.server.auth.annotation.ResponseAuthorizeFilter.class
+                        .getDeclaredMethods())
+                .map(java.lang.reflect.Method::getName))
+        .contains("isList");
+  }
 }
