@@ -303,6 +303,23 @@ public class SdkTableExistsAccessControlTest extends SdkAccessControlBaseCRUDTes
     }
   }
 
+  @Test
+  void generatedAuthorizationInstructionsMatchSecuredEndpoint() throws Exception {
+    assertHttpApiException(
+        sendRawGet(
+            new ServerConfig(serverConfig.getServerUrl(), ""),
+            TABLES_PATH + TestUtils.TABLE_FULL_NAME + "/exists"),
+        ErrorCode.UNAUTHENTICATED);
+    java.nio.file.Path doc = java.nio.file.Path.of("api/Apis/TablesApi.md");
+    if (!java.nio.file.Files.exists(doc)) {
+      doc = java.nio.file.Path.of("..").resolve(doc);
+    }
+    String page = java.nio.file.Files.readString(doc);
+    String operation = page.substring(page.indexOf("<a name=\"tableExists\">"));
+    operation = operation.substring(0, operation.indexOf("<a name=\"updateTable\">"));
+    assertThat(operation).doesNotContain("No authorization required");
+  }
+
   private void assertDenied() throws Exception {
     assertPermissionDenied(() -> regularTables.tableExists(TestUtils.TABLE_FULL_NAME));
     assertHttpApiException(
