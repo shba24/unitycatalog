@@ -191,6 +191,23 @@ public class OpaInputBuilderTest {
   }
 
   @Test
+  void absentCapturedResourceIsDeniedAsGuideSays() {
+    TableHierarchy hierarchy =
+        new TableHierarchy(
+            catalog.getId(),
+            catalog.getName(),
+            schema.getId(),
+            schema.getName(),
+            UUID.randomUUID(),
+            "gone");
+
+    // docs/server/auth.md: a missing resource or parent while building input denies the check.
+    assertThatExceptionOfType(BaseException.class)
+        .isThrownBy(() -> inputBuilder.build(user.getId(), TABLE, hierarchy.tableId(), hierarchy))
+        .satisfies(error -> assertThat(error.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+  }
+
+  @Test
   void distinguishesNamesByParentsAndIncludesOptionalExternalId() {
     CatalogInfoDAO otherCatalog =
         CatalogInfoDAO.builder().id(UUID.randomUUID()).name("other_catalog").build();
