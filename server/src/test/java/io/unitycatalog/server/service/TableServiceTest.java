@@ -240,6 +240,24 @@ class TableServiceTest {
     verify(tables, times(2)).findTableHierarchy("catalog", "schema", legacyName);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"cat+x.schema.table", "catalog.sch+x.table", "catalog.schema.table+x"})
+  void disappearingLegacyNameReturnsFalseAsDescribed(String fullName) {
+    String[] parts = fullName.split("\\.");
+    TableHierarchy original =
+        new TableHierarchy(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), parts[2], parts[0], parts[1]);
+    when(tables.findTableHierarchy(parts[0], parts[1], parts[2]))
+        .thenReturn(Optional.of(original))
+        .thenReturn(Optional.empty());
+    TableService service = newService(true);
+
+    try (SafeCloseable ignored = pushResponseFilter()) {
+      AggregatedHttpResponse response = service.tableExists(fullName).aggregate().join();
+      assertThat(response.contentUtf8()).contains("\"table_exists\":false");
+    }
+  }
+
   private TableService newService(boolean authorizationEnabled) {
     Repositories repositories = mock(Repositories.class);
     when(repositories.getTableRepository()).thenReturn(tables);
