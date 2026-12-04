@@ -240,6 +240,30 @@ class TableServiceTest {
     verify(tables, times(2)).findTableHierarchy("catalog", "schema", legacyName);
   }
 
+  @Test
+  void disappearedLegacyNameReturnsFalseAsDescribed() {
+    String legacyName = "table+archive";
+    TableHierarchy original =
+        new TableHierarchy(
+            UUID.randomUUID(),
+            "catalog",
+            UUID.randomUUID(),
+            "schema",
+            UUID.randomUUID(),
+            legacyName);
+    when(tables.findTableHierarchy("catalog", "schema", legacyName))
+        .thenReturn(Optional.of(original))
+        .thenReturn(Optional.empty());
+    TableService service = newService(true);
+
+    try (SafeCloseable ignored = pushResponseFilter()) {
+      AggregatedHttpResponse response =
+          service.tableExists("catalog.schema." + legacyName).aggregate().join();
+      assertThat(response.status()).isEqualTo(HttpStatus.OK);
+      assertThat(response.contentUtf8()).isEqualTo("{\"table_exists\":false}");
+    }
+  }
+
   private TableService newService(boolean authorizationEnabled) {
     Repositories repositories = mock(Repositories.class);
     when(repositories.getTableRepository()).thenReturn(tables);
