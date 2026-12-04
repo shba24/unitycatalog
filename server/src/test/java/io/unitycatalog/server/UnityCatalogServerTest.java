@@ -510,6 +510,8 @@ public class UnityCatalogServerTest extends BaseServerTest {
             sendRawGet(serverConfig, "/api/unfiltered/deferred-unchecked"),
             ErrorCode.PERMISSION_DENIED,
             UnityAccessDecorator.ERR_AUTH_NOT_EXECUTED);
+        // AGENTS.md says @AuthorizeExpression runs before the body executes.
+        assertThat(service.deferredCalls.get()).isZero();
         var absent = sendRawGet(serverConfig, "/api/unfiltered/deferred-absent");
         assertThat(absent.statusCode()).isEqualTo(200);
         assertThat(absent.body()).isEqualTo("{\"table_exists\":false}");
