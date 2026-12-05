@@ -1172,6 +1172,33 @@ public class ExternalLocationUtilsTest {
         .isEqualTo("after");
   }
 
+  @Test
+  public void azurePathAccessDoesNotFetchUnrelatedContainers() {
+    session.beginTransaction();
+    for (int i = 0; i < 3; i++) {
+      session.persist(
+          TableInfoDAO.builder()
+              .id(UUID.randomUUID())
+              .name("other_" + i)
+              .url("abfss://other" + i + "@otheraccount.dfs.core.windows.net/t")
+              .build());
+    }
+    session.getTransaction().commit();
+    org.hibernate.stat.Statistics stats = sessionFactory.getStatistics();
+    stats.setStatisticsEnabled(true);
+    stats.clear();
+    externalLocationUtils.validatePathAccess(
+        NormalizedURL.from("abfss://mine@myaccount.dfs.core.windows.net/t/data"));
+    List<String> schemeOnlyScans =
+        java.util.Arrays.stream(stats.getQueries())
+            .filter(q -> q.startsWith("SELECT url FROM TableInfoDAO"))
+            .filter(q -> !q.contains("myaccount"))
+            .toList();
+    assertThat(schemeOnlyScans)
+        .as("alias scans that select every stored abfs url, whatever its account or container")
+        .isEmpty();
+  }
+
   private StorageCleanupTaskDAO createCleanupTask(String location) {
     return new StorageCleanupTaskRepository(sessionFactory)
         .create(session, ManagedResourceType.TABLE, UUID.randomUUID(), "orders", location);
