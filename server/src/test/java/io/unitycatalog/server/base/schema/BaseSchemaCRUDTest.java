@@ -223,6 +223,47 @@ public abstract class BaseSchemaCRUDTest extends BaseSchemaCRUDTestEnv {
         .isEqualTo(schemaId.toString());
   }
 
+  /**
+   * A schema rename that waits behind a parent catalog rename checks the schema's own catalog, not
+   * the catalog that took over the old catalog name.
+   */
+  @Test
+  public void renameRacingAParentCatalogTakeoverChecksItsOwnCatalog() throws Exception {
+    UUID schemaId = UUID.fromString(createCatalogAndSchema(Optional.empty()).getSchemaId());
+    UUID catalogId = UUID.fromString(catalogOperations.getCatalog(TestUtils.CATALOG_NAME).getId());
+
+    SchemaInfo updated =
+        runBlockedByHeldWrite(
+            held -> {
+              setColumn(held, CatalogInfoDAO.class, catalogId, "name", "renamed_catalog");
+              setColumn(held, SchemaInfoDAO.class, schemaId, "updatedBy", "held");
+              // A new catalog now holds the old name, with a schema that has the new name.
+              UUID takeoverId = UUID.randomUUID();
+              held.persist(
+                  CatalogInfoDAO.builder()
+                      .id(takeoverId)
+                      .name(TestUtils.CATALOG_NAME)
+                      .createdAt(new Date())
+                      .build());
+              held.persist(
+                  SchemaInfoDAO.builder()
+                      .id(UUID.randomUUID())
+                      .name("renamed_schema")
+                      .catalogId(takeoverId)
+                      .createdAt(new Date())
+                      .build());
+            },
+            () ->
+                schemaOperations.updateSchema(
+                    TestUtils.SCHEMA_FULL_NAME, new UpdateSchema().newName("renamed_schema")));
+
+    assertThat(updated.getFullName()).isEqualTo("renamed_catalog.renamed_schema");
+    assertThat(schemaOperations.getSchema("renamed_catalog.renamed_schema").getSchemaId())
+        .isEqualTo(schemaId.toString());
+    assertThat(schemaOperations.getSchema(TestUtils.CATALOG_NAME + ".renamed_schema").getSchemaId())
+        .isNotEqualTo(schemaId.toString());
+  }
+
   /** A rename onto the name of a sibling schema fails and leaves both schemas as they were. */
   @Test
   public void renameToAnExistingSiblingNameFails() throws Exception {
@@ -289,5 +330,46 @@ public abstract class BaseSchemaCRUDTest extends BaseSchemaCRUDTestEnv {
 
     assertThat(schemaOperations.getSchema(TestUtils.SCHEMA_FULL_NAME).getProperties())
         .isEqualTo(Map.of("c", "3"));
+  }
+
+  /** A properties update that waits behind a schema delete fails and leaves no rows behind. */
+  @Test
+  public void updateRacingADeleteIsNotFound() throws Exception {
+    UUID id = UUID.fromString(createCatalogAndSchema(Optional.empty()).getSchemaId());
+    schemaOperations.updateSchema(
+        TestUtils.SCHEMA_FULL_NAME, new UpdateSchema().properties(Map.of("a", "1")));
+
+    TestUtils.assertApiException(
+        () ->
+            runBlockedByHeldWrite(
+                held -> {
+                  held.createMutationQuery("delete from PropertyDAO p where p.entityId = :id")
+                      .setParameter("id", id)
+                      .executeUpdate();
+                  held.createMutationQuery("delete from SchemaInfoDAO where id = :id")
+                      .setParameter("id", id)
+                      .executeUpdate();
+                },
+                () ->
+                    schemaOperations.updateSchema(
+                        TestUtils.SCHEMA_FULL_NAME,
+                        new UpdateSchema().properties(Map.of("c", "3")))),
+        ErrorCode.SCHEMA_NOT_FOUND,
+        "Schema not found");
+
+    testDatabase
+        .sessionFactory()
+        .inTransaction(
+            session -> {
+              assertThat(session.get(SchemaInfoDAO.class, id)).isNull();
+              assertThat(
+                      session
+                          .createSelectionQuery(
+                              "select count(p) from PropertyDAO p where p.entityId = :id",
+                              Long.class)
+                          .setParameter("id", id)
+                          .getSingleResult())
+                  .isZero();
+            });
   }
 }
