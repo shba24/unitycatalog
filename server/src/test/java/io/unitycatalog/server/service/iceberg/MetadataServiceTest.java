@@ -244,6 +244,42 @@ public class MetadataServiceTest {
             });
   }
 
+  @Test
+  public void registrationAcceptsV4RelativeMetadataHistory() throws Exception {
+    String bucket = "registration-relative-history";
+    mockS3Client.createBucket(builder -> builder.bucket(bucket));
+    String tableLocation = "s3://" + bucket + "/orders";
+    String metadataPath = tableLocation + "/metadata/v2.metadata.json";
+    String json =
+        """
+        {"format-version":4,"table-uuid":"11111111-2222-3333-4444-555555555555",
+         "location":"%s","last-sequence-number":0,"next-row-id":0,"last-updated-ms":1720620264000,
+         "last-column-id":1,"current-schema-id":0,
+         "schemas":[{"type":"struct","schema-id":0,"fields":[
+           {"id":1,"name":"id","required":true,"type":"long"}]}],
+         "default-spec-id":0,"partition-specs":[{"spec-id":0,"fields":[]}],
+         "last-partition-id":999,"default-sort-order-id":0,
+         "sort-orders":[{"order-id":0,"fields":[]}],
+         "properties":{},"current-snapshot-id":-1,"snapshots":[],
+         "metadata-log":[{"timestamp-ms":1720620263000,
+           "metadata-file":"metadata/v1.metadata.json"}]}
+        """
+            .formatted(tableLocation);
+    mockS3Client.putObject(
+        b -> b.bucket(bucket).key("orders/metadata/v2.metadata.json"),
+        RequestBody.fromString(json));
+    when(mockFileOperations.getFileIO(any()))
+        .thenAnswer(invocation -> new S3FileIO(S3_MOCK::createS3ClientV2));
+
+    TableMetadata registered =
+        metadataService.readRegistrationMetadata(
+            NormalizedURL.from(metadataPath),
+            NormalizedURL.from("s3://" + bucket),
+            discoveredLocation -> {},
+            mockFileOperations::getFileIO);
+    assertThat(registered.previousFiles()).hasSize(1);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"data", "delete"})
   public void registrationRejectsFileAtTableRoot(String kind) throws Exception {
