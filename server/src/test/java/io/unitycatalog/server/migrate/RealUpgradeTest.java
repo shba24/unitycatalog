@@ -186,6 +186,76 @@ public class RealUpgradeTest {
     }
   }
 
+  /**
+   * The H2 repair finds the data_type check by table name and clause only. When another schema has
+   * a UC_FUNCTIONS table with the same check, its name can be the one returned, and the unqualified
+   * ALTER must then not remove some other check of this schema's uc_functions.
+   */
+  @Test
+  void h2RepairLookupMatchingAnotherSchemaDoesNotDropALocalCheck() throws SQLException {
+    String lookup =
+        "SELECT tc.constraint_name FROM information_schema.table_constraints tc JOIN"
+            + " information_schema.check_constraints cc ON cc.constraint_schema ="
+            + " tc.constraint_schema AND cc.constraint_name = tc.constraint_name WHERE"
+            + " tc.table_name = 'UC_FUNCTIONS' AND cc.check_clause = '\"DATA_TYPE\" BETWEEN 0 AND"
+            + " 20'";
+    try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:lookupmismatch")) {
+      Statement statement = connection.createStatement();
+      statement.execute("CREATE SCHEMA other");
+      // The other schema's table gets its generated check name first, as the local one does.
+      statement.execute(
+          "CREATE TABLE other.uc_functions (data_type TINYINT CHECK (data_type BETWEEN 0 AND 20))");
+      statement.execute(
+          "CREATE TABLE uc_functions (parameter_style TINYINT CHECK (parameter_style BETWEEN 0 AND"
+              + " 0), data_type TINYINT CHECK (data_type BETWEEN 0 AND 20))");
+      List<String> names = new ArrayList<>();
+      try (ResultSet rs = statement.executeQuery(lookup)) {
+        while (rs.next()) {
+          names.add(rs.getString(1));
+        }
+      }
+      // Take the other schema's name: the lookup does not say which schema it came from.
+      String foreignName = null;
+      try (ResultSet rs =
+          statement.executeQuery(
+              "SELECT constraint_name FROM information_schema.table_constraints WHERE"
+                  + " table_schema = 'OTHER' AND table_name = 'UC_FUNCTIONS' AND constraint_type"
+                  + " = 'CHECK'")) {
+        rs.next();
+        foreignName = rs.getString(1);
+      }
+      final String foreign = foreignName;
+      assertThat(names).contains(foreign);
+      String local = null;
+      try (ResultSet rs =
+          statement.executeQuery(
+              "SELECT constraint_name FROM information_schema.check_constraints WHERE"
+                  + " constraint_schema = 'PUBLIC' AND check_clause = '\"DATA_TYPE\" BETWEEN 0 AND"
+                  + " 20'")) {
+        rs.next();
+        local = rs.getString(1);
+      }
+      System.out.println(
+          "LOOKUP names=" + names + " foreign=" + foreign + " localDataType=" + local);
+      assertThat(foreign).as("a name that is not the local data_type check").isNotEqualTo(local);
+      Throwable dropped =
+          catchThrowable(
+              () ->
+                  connection
+                      .createStatement()
+                      .execute("ALTER TABLE uc_functions DROP CONSTRAINT \"" + foreign + "\""));
+      // The claim: a name from another schema makes the ALTER fail. Then the local checks stay.
+      assertThat(dropped).as("ALTER with the other schema's name").isNotNull();
+      Throwable invalid =
+          catchThrowable(
+              () ->
+                  connection
+                      .createStatement()
+                      .execute("INSERT INTO uc_functions (parameter_style) VALUES (5)"));
+      assertThat(invalid).as("local parameter_style check still enforced").isNotNull();
+    }
+  }
+
   /** The H2 database file of a {@code jdbc:h2:file:} URL, without the URL's settings. */
   private static Path h2File(String url) {
     String path = url.substring("jdbc:h2:file:".length());
