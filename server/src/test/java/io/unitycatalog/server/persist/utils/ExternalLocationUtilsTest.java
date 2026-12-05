@@ -875,6 +875,46 @@ public class ExternalLocationUtilsTest {
   }
 
   @Test
+  public void azurePathAccessDoesNotFetchUnrelatedContainers() {
+    UUID catalogId = UUID.randomUUID();
+    UUID schemaId = UUID.randomUUID();
+    session.beginTransaction();
+    session.persist(
+        CatalogInfoDAO.builder().id(catalogId).name("cat").createdAt(new Date()).build());
+    session.persist(
+        SchemaInfoDAO.builder()
+            .id(schemaId)
+            .catalogId(catalogId)
+            .name("sch")
+            .createdAt(new Date())
+            .build());
+    for (int i = 0; i < 3; i++) {
+      session.persist(
+          TableInfoDAO.builder()
+              .id(UUID.randomUUID())
+              .schemaId(schemaId)
+              .name("t" + i)
+              .type("EXTERNAL")
+              .dataSourceFormat("DELTA")
+              .url("abfss://other@otheracct.dfs.core.windows.net/t" + i)
+              .createdAt(new Date())
+              .build());
+    }
+    session.getTransaction().commit();
+
+    // A row of an unrelated account that the URL parser rejects shows whether it is read at all.
+    session.beginTransaction();
+    session
+        .createNativeMutationQuery("UPDATE uc_tables SET url = :u WHERE name = 't0'")
+        .setParameter("u", "abfss://other@otheracct.dfs.core.windows.net/a b")
+        .executeUpdate();
+    session.getTransaction().commit();
+
+    externalLocationUtils.validatePathAccess(
+        NormalizedURL.from("abfss://mine@myacct.dfs.core.windows.net/x"));
+  }
+
+  @Test
   public void completedReservationAllowsLifecycleAndDisjointNamespaceAllocation() {
     session.beginTransaction();
     ExternalLocationDAO external =
