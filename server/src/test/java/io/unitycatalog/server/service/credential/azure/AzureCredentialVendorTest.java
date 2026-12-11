@@ -173,6 +173,40 @@ public class AzureCredentialVendorTest {
   }
 
   @Test
+  void testDisabledCredentialCacheFetchesAzureKeyForEachRequest() {
+    // docs/server/configuration.md: with server.storage-credential-cache.enabled=false (the
+    // plain CloudCredentialVendor), "every request vends a fresh credential from the cloud
+    // provider".
+    ServerProperties props = mock(ServerProperties.class);
+    when(props.getAdlsConfigurations())
+        .thenReturn(
+            Map.of(
+                "acct1",
+                ADLSStorageConfig.builder()
+                    .storageAccountName("acct1")
+                    .tenantId("t1")
+                    .clientId("c1")
+                    .clientSecret("s1")
+                    .testMode(false)
+                    .build()));
+    StubAzureHttpClient stubAzure = new StubAzureHttpClient();
+    try (AzureCredentialVendor azureVendor =
+        new AzureCredentialVendor(
+            props,
+            () ->
+                new AzureCredentialVendor.SharedHttpClient(
+                    stubAzure.httpClient(), mock(AutoCloseable.class)),
+            FIXED_CLOCK)) {
+      CloudCredentialVendor vendor = new CloudCredentialVendor(null, azureVendor, null);
+      vendor.vendCredential(context("abfss://c@acct1.dfs.core.windows.net/t1"));
+      vendor.vendCredential(context("abfss://c@acct1.dfs.core.windows.net/t2"));
+
+      assertThat(stubAzure.storageHosts)
+          .containsExactly("acct1.blob.core.windows.net", "acct1.blob.core.windows.net");
+    }
+  }
+
+  @Test
   void testClosedVendorRejectsVendsWithUnavailableAndBuildsNoHttpClient() {
     ServerProperties props = mock(ServerProperties.class);
     when(props.getAdlsConfigurations())
