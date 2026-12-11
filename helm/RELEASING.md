@@ -36,14 +36,21 @@ When the run passes, download the archives and push them unchanged, so Docker Hu
 `skopeo` uses your `docker login`.
 
 ```sh
-gh run download <run-id> --repo unitycatalog/unitycatalog --dir release-images
-cd release-images
-for image in unitycatalog unitycatalog-ui; do
-  (cd "$image-oci" && shasum -a 256 -c "$image.oci.tar.sha256")
-  skopeo copy --all --preserve-digests "oci-archive:$image-oci/$image.oci.tar" \
-    "docker://docker.io/unitycatalog/$image:vX.Y.Z"
-done
+(
+  set -e
+  mkdir release-images
+  gh run download <run-id> --repo unitycatalog/unitycatalog --dir release-images
+  cd release-images
+  for image in unitycatalog unitycatalog-ui; do
+    (cd "$image-oci" && shasum -a 256 -c "$image.oci.tar.sha256")
+    skopeo copy --all --preserve-digests "oci-archive:$image-oci/$image.oci.tar" \
+      "docker://docker.io/unitycatalog/$image:vX.Y.Z"
+  done
+)
 ```
+
+The subshell stops at the first failed step, so a failed download, checksum or push publishes nothing more. `mkdir`
+fails when `release-images` is left from an earlier release, so remove that directory first.
 
 The run summary lists each image's digest, and `docker buildx imagetools inspect unitycatalog/<image>:vX.Y.Z` must
 show the same one.
