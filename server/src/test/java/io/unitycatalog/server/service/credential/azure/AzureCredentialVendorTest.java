@@ -374,6 +374,23 @@ public class AzureCredentialVendorTest {
         .hasMessageContaining("myacct");
   }
 
+  @Test
+  void testCaseVariantAccountConfigsStillLoad() {
+    java.util.Properties p = new java.util.Properties();
+    String[] names = {"MyAcct", "myacct"};
+    for (int i = 0; i < names.length; i++) {
+      p.setProperty("adls.storageAccountName." + i, names[i]);
+      p.setProperty("adls.tenantId." + i, "t");
+      p.setProperty("adls.clientId." + i, "c");
+      p.setProperty("adls.clientSecret." + i, "s");
+      p.setProperty("adls.testMode." + i, "true");
+    }
+    ServerProperties props = new ServerProperties(p);
+    assertThat(props.getAdlsConfigurations()).containsOnlyKeys("MyAcct", "myacct");
+
+    org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> new AzureCredentialVendor(props));
+  }
+
   private static Map<String, String> parseSasParams(String sasToken) {
     Map<String, String> params = new LinkedHashMap<>();
     for (String pair : sasToken.split("&")) {
