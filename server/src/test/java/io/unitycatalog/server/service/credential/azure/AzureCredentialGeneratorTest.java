@@ -380,6 +380,26 @@ public class AzureCredentialGeneratorTest {
   }
 
   @Test
+  void testPreviouslyAcceptedConfiguredHostsRemainVendable() {
+    for (String account :
+        new String[] {"MyAccount.dfs.core.windows.net", "myaccount.dfs.core.usgovcloudapi.net"}) {
+      DataLakeServiceClient client = spyRealServiceClient(account);
+      doReturn(
+              fakeUdk(
+                  "oid-compat",
+                  T0.minus(Duration.ofMinutes(10)).atOffset(ZoneOffset.UTC),
+                  T0.plus(Duration.ofHours(1)).atOffset(ZoneOffset.UTC)))
+          .when(client)
+          .getUserDelegationKey(any(), any());
+
+      AzureCredential cred =
+          generatorForClient(client)
+              .generate(context("abfss://c@" + account + "/t", CredentialContext.READ_ONLY));
+      assertThat(cred.getSasToken()).as(account).isNotEmpty();
+    }
+  }
+
+  @Test
   void testExpiredAndNullUdkRejectedWithInternal() {
     String account = "myaccount.dfs.core.windows.net";
     DataLakeServiceClient client = spyRealServiceClient(account);
