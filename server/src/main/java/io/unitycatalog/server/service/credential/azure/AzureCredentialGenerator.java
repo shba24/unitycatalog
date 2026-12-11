@@ -11,6 +11,9 @@ import com.azure.storage.file.datalake.DataLakeServiceClientBuilder;
 import com.azure.storage.file.datalake.models.UserDelegationKey;
 import com.azure.storage.file.datalake.sas.DataLakeServiceSasSignatureValues;
 import com.azure.storage.file.datalake.sas.PathSasPermission;
+import com.github.benmanes.caffeine.cache.AsyncCache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Expiry;
 import io.unitycatalog.server.exception.BaseException;
 import io.unitycatalog.server.exception.ErrorCode;
 import io.unitycatalog.server.service.credential.CredentialContext;
@@ -24,6 +27,11 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -61,6 +69,18 @@ public interface AzureCredentialGenerator {
    * 60-minute signed interval), which complies with Azure storage accounts configured with a 1-hour
    * SAS expiration policy in block mode while providing up to 50 minutes of usable lifetime from
    * issuance.
+   *
+   * <p>Caches the account's {@link UserDelegationKey} for a 2-hour validity window ({@code [now -
+   * 10m, now + 110m]}) via a Caffeine {@link AsyncCache} so concurrent cache misses share one Azure
+   * request and failed fetches are evicted immediately for retry. This cache exists alongside
+   * {@link io.unitycatalog.server.service.credential.CachingCloudCredentialVendor} because the
+   * outer cache is keyed per path/table and privilege set, whereas a single User Delegation Key
+   * signs SAS tokens for all paths and tables in the same storage account; this trades an extra
+   * round-trip per table for up to the SAS lifetime (~50 minutes) of revocation delay if the
+   * signing identity's permissions are revoked while the key remains cached. Cached keys are
+   * refreshed once within 60 minutes of expiry (50-minute usable SAS lifetime + 10-minute safety
+   * margin) so every SAS signed with a cached key expires at least 10 minutes before the key
+   * itself.
    */
   class DatalakeCredentialGenerator implements AzureCredentialGenerator {
     private static final Logger LOGGER = LoggerFactory.getLogger(DatalakeCredentialGenerator.class);
@@ -76,6 +96,21 @@ public interface AzureCredentialGenerator {
      */
     static final Duration SAS_DURATION = Duration.ofHours(1);
 
+    /**
+     * Future lifetime requested for a User Delegation Key from {@code now}. Combined with {@link
+     * #CLOCK_SKEW_BACKDATE}, the total requested UDK window is 2 hours ({@code [now - 10m, now +
+     * 110m]}).
+     */
+    static final Duration UDK_LIFETIME_FROM_NOW = Duration.ofMinutes(110);
+
+    /**
+     * A cached UDK is served only while at least this much time remains before its expiry
+     * (50-minute usable SAS lifetime from {@code now} + 10-minute safety margin = 60 minutes),
+     * ensuring every SAS signed with a cached key expires at least 10 minutes before the key
+     * itself.
+     */
+    static final Duration UDK_REFRESH_MARGIN = SAS_DURATION;
+
     private final ADLSStorageConfig config;
     private final String accountHost;
     private final HttpClient httpClient;
@@ -84,10 +119,11 @@ public interface AzureCredentialGenerator {
     private final BiFunction<String, TokenCredential, DataLakeServiceClient> serviceClientFactory;
 
     private volatile DataLakeServiceClient serviceClient;
+    private final AsyncCache<String, CachedUdk> udkCache;
 
     /**
      * Creates a generator for {@code accountHost} sharing {@code httpClient} and using {@code
-     * clock} for timestamps.
+     * clock} for timestamps and UDK cache expiry.
      */
     DatalakeCredentialGenerator(
         ADLSStorageConfig config, String accountHost, HttpClient httpClient, Clock clock) {
@@ -121,6 +157,15 @@ public interface AzureCredentialGenerator {
           Objects.requireNonNull(credentialBuilderSupplier, "credentialBuilderSupplier");
       this.serviceClientFactory =
           Objects.requireNonNull(serviceClientFactory, "serviceClientFactory");
+      this.udkCache =
+          Caffeine.newBuilder()
+              .maximumSize(1)
+              .ticker(() -> TimeUnit.MILLISECONDS.toNanos(clock.millis()))
+              .expireAfter(new UntilServeDeadline())
+              // Run Caffeine's small eviction work on the calling thread rather than the
+              // ForkJoinPool common pool.
+              .executor(Runnable::run)
+              .buildAsync();
     }
 
     @Override
@@ -142,20 +187,13 @@ public interface AzureCredentialGenerator {
       PathSasPermission perms = resolvePrivileges(ctx.getPrivileges());
 
       DataLakeServiceClient client = getOrCreateServiceClient();
+      UserDelegationKey key = getOrFetchUserDelegationKey(client);
 
       OffsetDateTime now = clock.instant().atOffset(ZoneOffset.UTC);
-      OffsetDateTime sasStart = now.minus(CLOCK_SKEW_BACKDATE);
-      OffsetDateTime sasExpiry = sasStart.plus(SAS_DURATION);
-
-      UserDelegationKey key = client.getUserDelegationKey(sasStart, sasExpiry);
-      if (key == null) {
-        LOGGER.warn(
-            "Azure Storage returned a null user delegation key for account '{}'.", accountHost);
-        throw new BaseException(
-            ErrorCode.INTERNAL, "Azure Storage returned an empty user delegation key.");
-      }
       validateKeyNotExpired(key, accountHost, now);
 
+      OffsetDateTime sasStart = now.minus(CLOCK_SKEW_BACKDATE);
+      OffsetDateTime sasExpiry = sasStart.plus(SAS_DURATION);
       if (key.getSignedExpiry() != null
           && key.getSignedExpiry().toInstant().isBefore(sasExpiry.toInstant())) {
         sasExpiry = key.getSignedExpiry().withOffsetSameInstant(ZoneOffset.UTC);
@@ -208,6 +246,102 @@ public interface AzureCredentialGenerator {
           .clientSecret(config.getClientSecret())
           .httpClient(httpClient)
           .build();
+    }
+
+    private UserDelegationKey getOrFetchUserDelegationKey(DataLakeServiceClient client) {
+      // Insert an incomplete CompletableFuture inside Caffeine's compute callback and run the
+      // blocking Azure fetch outside it on the calling thread. This avoids holding Caffeine's map
+      // lock during network I/O, keeps concurrent misses sharing one in-flight future on both
+      // success and failure, and lets Caffeine automatically evict failed futures for retry.
+      AtomicReference<CompletableFuture<CachedUdk>> created = new AtomicReference<>();
+      CompletableFuture<CachedUdk> future =
+          udkCache.get(
+              accountHost,
+              (ignoredKey, ignoredExecutor) -> {
+                CompletableFuture<CachedUdk> inFlight = new CompletableFuture<>();
+                created.set(inFlight);
+                return inFlight;
+              });
+      CompletableFuture<CachedUdk> ownFuture = created.get();
+      if (ownFuture != null) {
+        try {
+          CachedUdk fetched = fetchUserDelegationKey(client);
+          ownFuture.complete(fetched);
+          return fetched.key();
+        } catch (Throwable t) {
+          ownFuture.completeExceptionally(t);
+          throw t;
+        }
+      }
+      return awaitUdkFuture(future).key();
+    }
+
+    /** Visible for testing: returns the cached or currently in-flight UDK future. */
+    CompletableFuture<?> cachedOrInFlightUdkFuture() {
+      return udkCache.asMap().get(accountHost);
+    }
+
+    private static CachedUdk awaitUdkFuture(CompletableFuture<CachedUdk> future) {
+      try {
+        if (future.isDone()) {
+          return future.join();
+        }
+        return future.get();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new BaseException(
+            ErrorCode.UNAVAILABLE, "Interrupted while waiting for Azure user delegation key.", e);
+      } catch (CompletionException | ExecutionException e) {
+        Throwable cause = e.getCause();
+        if (cause instanceof RuntimeException runtimeException) {
+          throw runtimeException;
+        }
+        if (cause instanceof Error error) {
+          throw error;
+        }
+        throw new BaseException(
+            ErrorCode.INTERNAL,
+            "Failed to obtain Azure user delegation key.",
+            cause != null ? cause : e);
+      }
+    }
+
+    private CachedUdk fetchUserDelegationKey(DataLakeServiceClient client) {
+      OffsetDateTime now = clock.instant().atOffset(ZoneOffset.UTC);
+      long nowEpochMs = now.toInstant().toEpochMilli();
+      OffsetDateTime udkStart = now.minus(CLOCK_SKEW_BACKDATE);
+      OffsetDateTime udkExpiry = now.plus(UDK_LIFETIME_FROM_NOW);
+      long fetchStartNanos = System.nanoTime();
+      UserDelegationKey key = client.getUserDelegationKey(udkStart, udkExpiry);
+      long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - fetchStartNanos);
+      LOGGER.debug(
+          "Fetched Azure user delegation key for account '{}' in {} ms.", accountHost, elapsedMs);
+
+      if (key == null) {
+        LOGGER.warn(
+            "Azure Storage returned a null user delegation key for account '{}'.", accountHost);
+        throw new BaseException(
+            ErrorCode.INTERNAL, "Azure Storage returned an empty user delegation key.");
+      }
+
+      validateKeyNotExpired(key, accountHost, now);
+
+      Instant effectiveExpiry = udkExpiry.toInstant();
+      if (key.getSignedExpiry() != null
+          && key.getSignedExpiry().toInstant().isBefore(effectiveExpiry)) {
+        effectiveExpiry = key.getSignedExpiry().toInstant();
+      }
+      long serveUntilEpochMs = effectiveExpiry.minus(UDK_REFRESH_MARGIN).toEpochMilli();
+      if (serveUntilEpochMs <= nowEpochMs) {
+        LOGGER.warn(
+            "Fetched Azure user delegation key for account '{}' expires too soon ({}) to cache.",
+            accountHost,
+            effectiveExpiry);
+        // Set serveUntil to nowEpochMs so UntilServeDeadline immediately expires the entry
+        // (TTL = 0) while still returning the freshly fetched key to this caller.
+        return new CachedUdk(key, nowEpochMs);
+      }
+      return new CachedUdk(key, serveUntilEpochMs);
     }
 
     private static void validateKeyNotExpired(
@@ -272,6 +406,29 @@ public interface AzureCredentialGenerator {
             ErrorCode.INVALID_ARGUMENT, "Unsupported privileges for Azure credential vending.");
       }
       return result;
+    }
+
+    private record CachedUdk(UserDelegationKey key, long serveUntilEpochMs) {}
+
+    /** Expires each cached UDK at its serve deadline, using {@link #clock} via Caffeine ticker. */
+    private static final class UntilServeDeadline implements Expiry<String, CachedUdk> {
+      @Override
+      public long expireAfterCreate(String key, CachedUdk entry, long currentTimeNanos) {
+        long ttlNanos = TimeUnit.MILLISECONDS.toNanos(entry.serveUntilEpochMs()) - currentTimeNanos;
+        return Math.max(0L, ttlNanos);
+      }
+
+      @Override
+      public long expireAfterUpdate(
+          String key, CachedUdk entry, long currentTimeNanos, long currentDurationNanos) {
+        return expireAfterCreate(key, entry, currentTimeNanos);
+      }
+
+      @Override
+      public long expireAfterRead(
+          String key, CachedUdk entry, long currentTimeNanos, long currentDurationNanos) {
+        return currentDurationNanos;
+      }
     }
   }
 }
