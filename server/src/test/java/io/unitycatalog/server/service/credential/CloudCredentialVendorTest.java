@@ -322,6 +322,22 @@ public class CloudCredentialVendorTest {
   }
 
   @Test
+  public void testMixedCaseAzureHostReachesHostValidation() {
+    when(serverProperties.getAdlsConfigurations())
+        .thenReturn(Map.of("myacct", ADLSStorageConfig.builder().testMode(false).build()));
+    credentialsOperations =
+        new CloudCredentialVendor(null, new AzureCredentialVendor(serverProperties), null);
+    assertThatThrownBy(
+            () ->
+                vendCredential(
+                    "abfss://test@MyAcct.dfs.core.windows.net/abc",
+                    Set.of(CredentialContext.Privilege.UPDATE)))
+        .isInstanceOfSatisfying(
+            BaseException.class,
+            e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INVALID_ARGUMENT));
+  }
+
+  @Test
   public void testGenerateGcpTemporaryCredentials() {
     // Test mode using a static generator supplied by the test suite
     when(serverProperties.getGcsConfigurations())
