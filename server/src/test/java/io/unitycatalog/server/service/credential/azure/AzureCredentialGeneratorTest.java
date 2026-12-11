@@ -449,6 +449,24 @@ public class AzureCredentialGeneratorTest {
   }
 
   @Test
+  void testMixedCaseHostStillVends() {
+    String account = "myaccount.dfs.core.windows.net";
+    DataLakeServiceClient client = spyRealServiceClient(account);
+    OffsetDateTime start = T0.minus(Duration.ofMinutes(10)).atOffset(ZoneOffset.UTC);
+    OffsetDateTime expiry = T0.plus(Duration.ofMinutes(50)).atOffset(ZoneOffset.UTC);
+    doReturn(fakeUdk("oid-1", start, expiry)).when(client).getUserDelegationKey(any(), any());
+
+    AzureCredential cred =
+        generatorForClient(client)
+            .generate(
+                context(
+                    "abfss://container@myaccount.DFS.core.windows.net/table",
+                    CredentialContext.READ_ONLY));
+
+    assertThat(cred.getSasToken()).isNotEmpty();
+  }
+
+  @Test
   void testMultiLocationAndEmptyLocationRejectedLoudly() {
     String account = "myaccount.dfs.core.windows.net";
     DataLakeServiceClient client = spyRealServiceClient(account);
