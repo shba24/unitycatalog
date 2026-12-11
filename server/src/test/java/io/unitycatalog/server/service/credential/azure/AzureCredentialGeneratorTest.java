@@ -532,6 +532,33 @@ public class AzureCredentialGeneratorTest {
   }
 
   @Test
+  void testNewSasAfterDelegationKeyRevocationUsesFreshKey() {
+    String account = "accounta.dfs.core.windows.net";
+    DataLakeServiceClient client = spyRealServiceClient(account);
+    doReturn(
+            fakeUdk(
+                "oid-revoked",
+                T0.minus(Duration.ofMinutes(10)).atOffset(ZoneOffset.UTC),
+                T0.plus(Duration.ofMinutes(110)).atOffset(ZoneOffset.UTC)),
+            fakeUdk(
+                "oid-fresh",
+                T0.plus(Duration.ofMinutes(5)).atOffset(ZoneOffset.UTC),
+                T0.plus(Duration.ofMinutes(125)).atOffset(ZoneOffset.UTC)))
+        .when(client)
+        .getUserDelegationKey(any(), any());
+    AzureCredentialGenerator.DatalakeCredentialGenerator generator =
+        generatorForClient(account, client);
+
+    generator.generate(context("abfss://c1@" + account + "/tbl1", CredentialContext.READ_ONLY));
+
+    // The operator revokes the account's delegation keys here; Azure now serves a fresh key.
+    currentInstant.set(T0.plus(Duration.ofMinutes(5)));
+    AzureCredential after =
+        generator.generate(context("abfss://c1@" + account + "/tbl2", CredentialContext.READ_ONLY));
+    assertThat(parseSasParams(after.getSasToken())).containsEntry("skoid", "oid-fresh");
+  }
+
+  @Test
   void testConcurrentCacheMissesShareSingleUdkFetch() throws Exception {
     int numWaiters = 15;
     String account = "myaccount.dfs.core.windows.net";
