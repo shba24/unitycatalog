@@ -980,7 +980,7 @@ public class AzureCredentialGeneratorTest {
     "403, HierarchicalNamespaceNotEnabled, FAILED_PRECONDITION",
     "404, AccountNotFound, FAILED_PRECONDITION",
     "408, OperationTimedOut, UNAVAILABLE",
-    "409, AccountBeingCreated, INTERNAL",
+    "409, AccountBeingCreated, UNAVAILABLE",
     "429, ServerBusy, UNAVAILABLE",
     "500, InternalError, UNAVAILABLE",
     "503, ServerBusy, UNAVAILABLE"
