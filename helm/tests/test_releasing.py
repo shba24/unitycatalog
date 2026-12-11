@@ -10,7 +10,7 @@ def publish_block():
 
 
 class ReleaseInstructionsTest(unittest.TestCase):
-    def run_publish(self, tmp, download_ok, corrupt, leftover=False):
+    def run_publish(self, tmp, download_ok, corrupt, leftover=False, conclusion="success", built="aaa", tag="aaa"):
         """Runs the runbook block with `gh` and `skopeo` stubbed; returns (output, pushes)."""
         bindir, work, fixture = (os.path.join(tmp, d) for d in ("bin", "w", "fixture"))
         os.makedirs(bindir)
@@ -18,7 +18,9 @@ class ReleaseInstructionsTest(unittest.TestCase):
         log = os.path.join(tmp, "pushed")
         stubs = {
             "skopeo": 'echo "$@" >> "%s"\n' % log,
-            "gh": 'cp -r "%s/." "$7"\n' % fixture if download_ok else "exit 1\n",
+            "gh": ('[ "$2" = view ] && { echo %s; exit 0; }\ncp -r "%s/." "$7"\n' % (conclusion, fixture))
+            if download_ok else "exit 1\n",
+            "git": "echo %s\n" % tag,
         }
         for name, body in stubs.items():
             path = os.path.join(bindir, name)
@@ -30,6 +32,7 @@ class ReleaseInstructionsTest(unittest.TestCase):
             os.makedirs(d)
             tar = os.path.join(d, image + ".oci.tar")
             open(tar, "w").write("good")
+            open(os.path.join(d, image + ".commit"), "w").write(built + "\n")
             subprocess.run("shasum -a 256 %s.oci.tar > %s.oci.tar.sha256" % (image, image),
                            shell=True, cwd=d, check=True)
             if corrupt:
@@ -51,6 +54,16 @@ class ReleaseInstructionsTest(unittest.TestCase):
     def test_failed_download_publishes_nothing_from_a_leftover_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             _, pushed = self.run_publish(tmp, download_ok=False, corrupt=False, leftover=True)
+        self.assertEqual("", pushed)
+
+    def test_failed_workflow_run_publishes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, pushed = self.run_publish(tmp, download_ok=True, corrupt=False, conclusion="failure")
+        self.assertEqual("", pushed)
+
+    def test_archives_built_from_another_commit_are_not_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, pushed = self.run_publish(tmp, download_ok=True, corrupt=False, built="aaa", tag="bbb")
         self.assertEqual("", pushed)
 
     def test_good_archives_are_both_published(self):
