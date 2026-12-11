@@ -214,6 +214,43 @@ public class AzureCredentialVendorTest {
   }
 
   @Test
+  void testClosedVendorRejectsTestModeAndPluginVends() {
+    ServerProperties props = mock(ServerProperties.class);
+    when(props.getAdlsConfigurations())
+        .thenReturn(
+            Map.of(
+                "testacct",
+                ADLSStorageConfig.builder()
+                    .storageAccountName("testacct")
+                    .tenantId("t")
+                    .clientId("c")
+                    .clientSecret("s")
+                    .testMode(true)
+                    .build(),
+                "pluginacct",
+                ADLSStorageConfig.builder()
+                    .storageAccountName("pluginacct")
+                    .credentialGenerator(CountingCustomGenerator.class.getName())
+                    .build()));
+    AzureCredentialVendor azureVendor =
+        new AzureCredentialVendor(
+            props, () -> mock(AzureCredentialVendor.SharedHttpClient.class), Clock.systemUTC());
+
+    azureVendor.close();
+
+    for (String url :
+        new String[] {
+          "abfss://c@testacct.dfs.core.windows.net/table",
+          "abfss://c@pluginacct.dfs.core.windows.net/table"
+        }) {
+      assertThatThrownBy(() -> azureVendor.vendAzureCredential(context(url)))
+          .isInstanceOfSatisfying(
+              BaseException.class,
+              e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.UNAVAILABLE));
+    }
+  }
+
+  @Test
   void testTestModeAndCustomPluginAcceptNonStandardLocationsWhileDatalakeRejectsThem() {
     CountingCustomGenerator.INSTANCES.set(0);
     ServerProperties props = mock(ServerProperties.class);
