@@ -14,6 +14,7 @@ import com.azure.core.http.HttpHeaderName;
 import com.azure.core.http.HttpHeaders;
 import com.azure.core.http.HttpRequest;
 import com.azure.core.http.HttpResponse;
+import com.sun.net.httpserver.HttpServer;
 import io.unitycatalog.server.exception.BaseException;
 import io.unitycatalog.server.exception.ErrorCode;
 import io.unitycatalog.server.service.credential.CloudCredentialVendor;
@@ -21,6 +22,8 @@ import io.unitycatalog.server.service.credential.CredentialContext;
 import io.unitycatalog.server.service.credential.aws.AwsCredentialVendor;
 import io.unitycatalog.server.utils.NormalizedURL;
 import io.unitycatalog.server.utils.ServerProperties;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
@@ -63,6 +66,45 @@ public class AzureCredentialVendorTest {
           .sasToken("custom-" + instanceId)
           .expirationTimeInEpochMillis(99999L)
           .build();
+    }
+  }
+
+  @Test
+  void testDefaultSharedHttpClientUsesOwnedPoolAndDisposesItOnClose() throws Exception {
+    HttpServer server =
+        HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+        });
+    server.start();
+    try {
+      java.lang.reflect.Method factory =
+          AzureCredentialVendor.class.getDeclaredMethod("createDefaultSharedHttpClient");
+      factory.setAccessible(true);
+      AzureCredentialVendor.SharedHttpClient shared =
+          (AzureCredentialVendor.SharedHttpClient) factory.invoke(null);
+      HttpRequest request =
+          new HttpRequest(
+              com.azure.core.http.HttpMethod.GET,
+              "http://127.0.0.1:" + server.getAddress().getPort() + "/");
+      assertThat(shared.httpClient().send(request).block().getStatusCode()).isEqualTo(200);
+
+      shared.close();
+
+      // The client must run on the vendor's own pool, and closing must dispose it.
+      java.lang.reflect.Field f = shared.httpClient().getClass().getDeclaredField("nettyClient");
+      f.setAccessible(true);
+      reactor.netty.resources.ConnectionProvider provider =
+          ((reactor.netty.http.client.HttpClient) f.get(shared.httpClient()))
+              .configuration()
+              .connectionProvider();
+      assertThat(provider.name()).isEqualTo("uc-azure-credential-vendor");
+      assertThat(provider.isDisposed()).isTrue();
+    } finally {
+      server.stop(0);
     }
   }
 
