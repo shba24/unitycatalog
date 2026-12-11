@@ -1056,6 +1056,19 @@ public class AzureCredentialGeneratorTest {
   }
 
   @Test
+  void testUnknownHostIsConfigurationFailure() {
+    String account = "salesdta.dfs.core.windows.net";
+    DataLakeServiceClient client = spyRealServiceClient(account);
+    AzureCredentialGenerator.DatalakeCredentialGenerator generator =
+        generatorForClient(account, client);
+    CredentialContext ctx = context("abfss://c@" + account + "/table", CredentialContext.READ_ONLY);
+    doThrow(Exceptions.propagate(new java.net.UnknownHostException(account)))
+        .when(client)
+        .getUserDelegationKey(any(), any());
+    assertErrorCodeAndNoSecretLeak(generator, ctx, ErrorCode.FAILED_PRECONDITION);
+  }
+
+  @Test
   void testErrorMappingForAuthStorageAndNetworkFailures() {
     String account = "myaccount.dfs.core.windows.net";
     DataLakeServiceClient client = spyRealServiceClient(account);
