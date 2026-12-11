@@ -134,6 +134,24 @@ public class AzureCredentialGeneratorTest {
   }
 
   @Test
+  void testReturnedCredentialRetainsSixtyMinuteUsableLifetime() {
+    DataLakeServiceClient client = spyRealServiceClient("myaccount.dfs.core.windows.net");
+    OffsetDateTime keyStart = T0.minus(Duration.ofMinutes(10)).atOffset(ZoneOffset.UTC);
+    OffsetDateTime keyExpiry = T0.plus(Duration.ofMinutes(60)).atOffset(ZoneOffset.UTC);
+    doReturn(fakeUdk("oid-1", keyStart, keyExpiry)).when(client).getUserDelegationKey(any(), any());
+
+    AzureCredential cred =
+        generatorForClient(client)
+            .generate(
+                context(
+                    "abfss://container@myaccount.dfs.core.windows.net/p",
+                    CredentialContext.READ_ONLY));
+
+    assertThat(cred.getExpirationTimeInEpochMillis())
+        .isEqualTo(T0.plus(Duration.ofMinutes(60)).toEpochMilli());
+  }
+
+  @Test
   void testReadOnlyAndReadWriteSasPermissionsProtocolTimestampsAndSignedTarget() {
     String account = "myaccount.dfs.core.windows.net";
     DataLakeServiceClient client = spyRealServiceClient(account);
