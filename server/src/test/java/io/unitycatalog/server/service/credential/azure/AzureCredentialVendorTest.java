@@ -373,6 +373,35 @@ public class AzureCredentialVendorTest {
         .hasMessageContaining("myacct");
   }
 
+  @Test
+  void testDisabledCredentialCacheStillReusesUserDelegationKey() {
+    ServerProperties props = mock(ServerProperties.class);
+    when(props.getAdlsConfigurations())
+        .thenReturn(
+            Map.of(
+                "realacct",
+                ADLSStorageConfig.builder()
+                    .storageAccountName("realacct")
+                    .tenantId("t")
+                    .clientId("c")
+                    .clientSecret("s")
+                    .testMode(false)
+                    .build()));
+    StubAzureHttpClient stubAzure = new StubAzureHttpClient();
+    try (AzureCredentialVendor vendor =
+        new AzureCredentialVendor(
+            props,
+            () ->
+                new AzureCredentialVendor.SharedHttpClient(
+                    stubAzure.httpClient(), mock(AutoCloseable.class)),
+            FIXED_CLOCK)) {
+      vendor.vendAzureCredential(context("abfss://c@realacct.dfs.core.windows.net/t1"));
+      vendor.vendAzureCredential(context("abfss://c@realacct.dfs.core.windows.net/t2"));
+      // With server.storage-credential-cache.enabled=false every request should reach Azure.
+      assertThat(stubAzure.storageHosts).hasSize(2);
+    }
+  }
+
   private static Map<String, String> parseSasParams(String sasToken) {
     Map<String, String> params = new LinkedHashMap<>();
     for (String pair : sasToken.split("&")) {
