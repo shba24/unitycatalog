@@ -1135,6 +1135,21 @@ public class AzureCredentialGeneratorTest {
       assertErrorCodeAndNoSecretLeak(generator, ctx, ErrorCode.UNAVAILABLE);
     }
 
+    // 5b. MSAL exceptions where only the error code (no HTTP status, no I/O cause) decides ->
+    // UNAVAILABLE
+    for (RuntimeException msalErr :
+        List.<RuntimeException>of(
+            new com.microsoft.aad.msal4j.MsalThrottlingException(1000L),
+            new com.microsoft.aad.msal4j.MsalServiceException("m", "throttled_request"),
+            new com.microsoft.aad.msal4j.MsalServiceException("m", "temporarily_unavailable"),
+            new com.microsoft.aad.msal4j.MsalServiceException("m", "server_error"),
+            new com.microsoft.aad.msal4j.MsalServiceException("m", "http_timeout"),
+            new com.microsoft.aad.msal4j.MsalClientException("m", "http_timeout"),
+            new com.microsoft.aad.msal4j.MsalClientException("m", "throttled_request"))) {
+      doThrow(msalErr).when(client).getUserDelegationKey(any(), any());
+      assertErrorCodeAndNoSecretLeak(generator, ctx, ErrorCode.UNAVAILABLE);
+    }
+
     // 6. Unexpected non-HTTP runtime exception -> INTERNAL (without leaking secrets)
     doThrow(new IllegalStateException("Unexpected SDK bug " + TEST_SECRET))
         .when(client)
