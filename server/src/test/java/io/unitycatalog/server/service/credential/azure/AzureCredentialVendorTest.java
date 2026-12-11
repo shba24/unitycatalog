@@ -479,4 +479,33 @@ public class AzureCredentialVendorTest {
       }
     };
   }
+
+  @Test
+  void testBuiltinGeneratorStillLoadsThroughConfiguredPluginConstructor() {
+    ServerProperties props = mock(ServerProperties.class);
+    when(props.getAdlsConfigurations())
+        .thenReturn(
+            Map.of(
+                "acct1",
+                ADLSStorageConfig.builder()
+                    .storageAccountName("acct1")
+                    .tenantId("t1")
+                    .clientId("c1")
+                    .clientSecret("s1")
+                    .credentialGenerator(
+                        AzureCredentialGenerator.DatalakeCredentialGenerator.class.getName())
+                    .build()));
+    StubAzureHttpClient stubAzure = new StubAzureHttpClient();
+
+    try (AzureCredentialVendor vendor =
+        new AzureCredentialVendor(
+            props,
+            () ->
+                new AzureCredentialVendor.SharedHttpClient(
+                    stubAzure.httpClient(), mock(AutoCloseable.class)),
+            FIXED_CLOCK)) {
+      assertThat(vendor.vendAzureCredential(context("abfss://c@acct1.dfs.core.windows.net/t")))
+          .isNotNull();
+    }
+  }
 }
