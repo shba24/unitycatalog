@@ -1056,6 +1056,26 @@ public class AzureCredentialGeneratorTest {
   }
 
   @Test
+  void testHttp403AuthenticationFailedIsNotBlamedOnMissingRole() {
+    String account = "myaccount.dfs.core.windows.net";
+    DataLakeServiceClient client = spyRealServiceClient(account);
+    AzureCredentialGenerator.DatalakeCredentialGenerator generator =
+        generatorForClient(account, client);
+    CredentialContext ctx = context("abfss://c@" + account + "/table", CredentialContext.READ_ONLY);
+
+    doThrow(dataLakeStorageException(403, "AuthenticationFailed"))
+        .when(client)
+        .getUserDelegationKey(any(), any());
+    assertThatThrownBy(() -> generator.generate(ctx))
+        .isInstanceOfSatisfying(
+            BaseException.class,
+            e -> {
+              assertThat(e.getErrorCode()).isEqualTo(ErrorCode.FAILED_PRECONDITION);
+              assertThat(e.getErrorMessage()).doesNotContain("Storage Blob Delegator");
+            });
+  }
+
+  @Test
   void testErrorMappingForAuthStorageAndNetworkFailures() {
     String account = "myaccount.dfs.core.windows.net";
     DataLakeServiceClient client = spyRealServiceClient(account);
