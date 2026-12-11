@@ -35,6 +35,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
@@ -170,6 +175,86 @@ public class AzureCredentialVendorTest {
     // Closing a second time is a safe no-op for Azure.
     azureVendor.close();
     verify(closeHook, times(1)).close();
+  }
+
+  @Test
+  void testConcurrentFirstVendsCreateOnlyOneSharedClient() throws Exception {
+    ServerProperties props = mock(ServerProperties.class);
+    Map<String, ADLSStorageConfig> configs = new LinkedHashMap<>();
+    for (String acct : List.of("acct1", "acct2")) {
+      configs.put(
+          acct,
+          ADLSStorageConfig.builder()
+              .storageAccountName(acct)
+              .tenantId("t")
+              .clientId("c")
+              .clientSecret("s")
+              .testMode(false)
+              .build());
+    }
+    when(props.getAdlsConfigurations()).thenReturn(configs);
+
+    AtomicInteger createdCount = new AtomicInteger();
+    CountDownLatch firstSupplierEntered = new CountDownLatch(1);
+    CountDownLatch releaseFirstSupplier = new CountDownLatch(1);
+    StubAzureHttpClient stubAzure = new StubAzureHttpClient();
+    AzureCredentialVendor azureVendor =
+        new AzureCredentialVendor(
+            props,
+            () -> {
+              if (createdCount.incrementAndGet() == 1) {
+                firstSupplierEntered.countDown();
+                try {
+                  releaseFirstSupplier.await();
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+              }
+              return new AzureCredentialVendor.SharedHttpClient(
+                  stubAzure.httpClient(), mock(AutoCloseable.class));
+            },
+            FIXED_CLOCK);
+
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    try {
+      Future<AzureCredential> first =
+          executor.submit(
+              () ->
+                  azureVendor.vendAzureCredential(
+                      context("abfss://c@acct1.dfs.core.windows.net/table")));
+      assertThat(firstSupplierEntered.await(10, TimeUnit.SECONDS)).isTrue();
+      Future<AzureCredential> second =
+          executor.submit(
+              () ->
+                  azureVendor.vendAzureCredential(
+                      context("abfss://c@acct2.dfs.core.windows.net/table")));
+      // The second vend must either wait on the vendor lock or, if unsynchronized, build a second
+      // client; wait until one of the two has happened before letting the first supplier finish.
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (createdCount.get() < 2
+          && !second.isDone()
+          && System.nanoTime() < deadline
+          && !isVendBlocked(azureVendor)) {
+        Thread.sleep(10);
+      }
+      releaseFirstSupplier.countDown();
+      first.get(10, TimeUnit.SECONDS);
+      second.get(10, TimeUnit.SECONDS);
+    } finally {
+      releaseFirstSupplier.countDown();
+      executor.shutdownNow();
+    }
+
+    assertThat(createdCount.get()).isEqualTo(1);
+  }
+
+  private static boolean isVendBlocked(AzureCredentialVendor vendor) {
+    return Thread.getAllStackTraces().entrySet().stream()
+        .anyMatch(
+            e ->
+                e.getKey().getState() == Thread.State.BLOCKED
+                    && java.util.Arrays.stream(e.getValue())
+                        .anyMatch(f -> f.getMethodName().equals("getOrCreateDatalakeGenerator")));
   }
 
   @Test
