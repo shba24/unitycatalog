@@ -173,6 +173,55 @@ public class AzureCredentialVendorTest {
   }
 
   @Test
+  void testDefaultTransportConnectionPoolIsDisposedOnClose() throws Exception {
+    ServerProperties props = mock(ServerProperties.class);
+    when(props.getAdlsConfigurations()).thenReturn(Map.of());
+    com.sun.net.httpserver.HttpServer server =
+        com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+        });
+    server.start();
+    try {
+      AzureCredentialVendor vendor = new AzureCredentialVendor(props);
+      java.lang.reflect.Method create =
+          AzureCredentialVendor.class.getDeclaredMethod("getOrCreateSharedHttpClient");
+      create.setAccessible(true);
+      AzureCredentialVendor.SharedHttpClient shared =
+          (AzureCredentialVendor.SharedHttpClient) create.invoke(vendor);
+      // The close hook is a lambda capturing the ConnectionProvider; read it back.
+      java.lang.reflect.Field hook = shared.getClass().getDeclaredField("closeable");
+      hook.setAccessible(true);
+      Object closeable = hook.get(shared);
+      java.lang.reflect.Field captured = closeable.getClass().getDeclaredFields()[0];
+      captured.setAccessible(true);
+      reactor.netty.resources.ConnectionProvider provider =
+          (reactor.netty.resources.ConnectionProvider) captured.get(closeable);
+      // A pool only exists once a connection has been made.
+      assertThat(
+              shared
+                  .httpClient()
+                  .send(
+                      new HttpRequest(
+                          com.azure.core.http.HttpMethod.GET,
+                          "http://127.0.0.1:" + server.getAddress().getPort() + "/"))
+                  .block(Duration.ofSeconds(10))
+                  .getStatusCode())
+          .isEqualTo(200);
+      assertThat(provider.isDisposed()).isFalse();
+
+      vendor.close();
+
+      assertThat(provider.isDisposed()).isTrue();
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
   void testClosedVendorRejectsVendsWithUnavailableAndBuildsNoHttpClient() {
     ServerProperties props = mock(ServerProperties.class);
     when(props.getAdlsConfigurations())
