@@ -1,0 +1,59 @@
+name: Flaky probe (CI command)
+
+# Temporary: the real unit-test rows (H2, MySQL, PostgreSQL) with the CI action itself, plus JFR,
+# vmstat, BlockHound and thread dumps, to catch what stalls EventLoopStallTest and the
+# access-control tests under CI's full load. Not for upstream.
+on:
+  push:
+    branches: [flaky-probe-ci]
+  workflow_dispatch:
+
+env:
+  UC_TEST_MIGRATION_CHECKS: true
+
+jobs:
+  probe:
+    name: All tests (Spark ${{ matrix.spark-version }}, ${{ matrix.test-database }}, Java ${{ matrix.java-version }}) run ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { spark-version: "4.0.0", test-database: H2, java-version: "17", run: 1 }
+          - { spark-version: "4.0.0", test-database: H2, java-version: "17", run: 2 }
+          - { spark-version: "4.0.0", test-database: MYSQL_8, java-version: "21", run: 1 }
+          - { spark-version: "4.0.0", test-database: MYSQL_8, java-version: "21", run: 2 }
+          - { spark-version: "4.2.0", test-database: POSTGRES_18, java-version: "25", run: 1 }
+          - { spark-version: "4.2.0", test-database: POSTGRES_18, java-version: "25", run: 2 }
+    env:
+      # Every JVM, sbt and each forked test JVM, writes its own recording into the directory.
+      JAVA_TOOL_OPTIONS: >-
+        -XX:+AllowRedefinitionToAddDeleteMethods
+        -XX:StartFlightRecording=settings=profile,filename=${{ github.workspace }}/../probe/jfr/,dumponexit=true,maxsize=200m
+    steps:
+      - name: Record CPU, memory and steal every second
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/../probe/jfr"
+          nproc > "$GITHUB_WORKSPACE/../probe/nproc.txt"
+          free -m > "$GITHUB_WORKSPACE/../probe/free.txt"
+          nohup vmstat -t 1 > "$GITHUB_WORKSPACE/../probe/vmstat.txt" 2>&1 &
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - name: Run UC unit tests
+        uses: ./.github/actions/run-uc-unit-tests
+        with:
+          spark-version: ${{ matrix.spark-version }}
+          delta-version: "4.4.1"
+          validation-mode: all-tests
+          test-database: ${{ matrix.test-database }}
+          use-spark-source-cache: false
+          java-version: ${{ matrix.java-version }}
+      - name: Collect the probe files
+        if: always()
+        run: mkdir -p "$RUNNER_TEMP/probe" && cp -r "$GITHUB_WORKSPACE/../probe/." "$RUNNER_TEMP/probe/"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-ci-${{ matrix.test-database }}-${{ matrix.run }}
+          path: ${{ runner.temp }}/probe
+          retention-days: 3
