@@ -38,6 +38,15 @@ import org.junit.jupiter.api.Test;
  * is still taken.
  */
 class EventLoopStallTest {
+  // [DEBUG-blockhound] report blocking calls on non-blocking threads without failing the test.
+  static {
+    reactor.blockhound.BlockHound.install(
+        b ->
+            b.blockingMethodCallback(
+                m ->
+                    new Throwable("[BLOCKHOUND] " + Thread.currentThread().getName() + " " + m)
+                        .printStackTrace()));
+  }
 
   /**
    * Upper bound for things that should happen: a request reaching its handler, a response, an
@@ -140,7 +149,7 @@ class EventLoopStallTest {
 
       CompletableFuture<AggregatedHttpResponse> response =
           client.get("/api/probe/hold").aggregate();
-      assertThat(entered.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+      assertThat(awaitOrDump(entered)).isTrue();
 
       // Armeria spends about 2s in its own quiet period even without draining, so wait past that
       // (but within the shutdown timeout set above) before releasing: a stop that does not drain
@@ -205,7 +214,7 @@ class EventLoopStallTest {
               .responseTimeoutMillis(REQUEST_TIMEOUT.toMillis())
               .build();
       CompletableFuture<AggregatedHttpResponse> held = client.get("/api/probe/hold").aggregate();
-      assertThat(entered.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+      assertThat(awaitOrDump(entered)).isTrue();
 
       // The client gives up while the request is still queued and resets the stream, which
       // cancels the request on the server.
@@ -281,9 +290,7 @@ class EventLoopStallTest {
               .build();
 
       CompletableFuture<AggregatedHttpResponse> held = client.get("/api/probe/hold").aggregate();
-      assertThat(entered.await(WAIT_SECONDS, TimeUnit.SECONDS))
-          .as("the first stream reaches %s", blockedOn)
-          .isTrue();
+      assertThat(awaitOrDump(entered)).as("the first stream reaches %s", blockedOn).isTrue();
 
       CompletableFuture<AggregatedHttpResponse> fast = client.get("/api/probe/fast").aggregate();
       boolean overlapped = fastEntered.await(WAIT_SECONDS, TimeUnit.SECONDS);
@@ -350,5 +357,14 @@ class EventLoopStallTest {
       fastEntered.countDown();
       return HttpResponse.of("fast");
     }
+  }
+
+  // [PROBE] dump every thread when the first request does not arrive in time.
+  private static boolean awaitOrDump(CountDownLatch latch) throws InterruptedException {
+    boolean arrived = latch.await(WAIT_SECONDS, TimeUnit.SECONDS);
+    if (!arrived) {
+      io.unitycatalog.server.utils.TestUtils.dumpAllThreads("EventLoopStallTest first request");
+    }
+    return arrived;
   }
 }

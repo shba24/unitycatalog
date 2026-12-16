@@ -27,6 +27,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
 
 public abstract class BaseServerTest {
+  // [DEBUG-blockhound] report blocking calls on non-blocking threads without failing the test.
+  static {
+    reactor.blockhound.BlockHound.install(
+        b ->
+            b.blockingMethodCallback(
+                m ->
+                    new Throwable("[BLOCKHOUND] " + Thread.currentThread().getName() + " " + m)
+                        .printStackTrace()));
+  }
 
   public static final ServerConfig serverConfig = new ServerConfig("http://localhost", "");
 

@@ -536,6 +536,7 @@ lazy val server = (project in file("server"))
 
       // Integration testing
       "org.testcontainers" % "junit-jupiter" % testcontainersVersion % Test,
+      "io.projectreactor.tools" % "blockhound" % "1.0.19.RELEASE" % Test,
 
       // CLI dependencies
       "commons-cli" % "commons-cli" % "1.7.0"

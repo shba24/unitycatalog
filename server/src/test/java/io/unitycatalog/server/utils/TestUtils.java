@@ -155,6 +155,9 @@ public class TestUtils {
    */
   private static void assertUcErrorEnvelope(
       int statusCode, String bodyText, ErrorCode errorCode, Optional<String> containsMessage) {
+    if (statusCode == 500 && errorCode.getHttpStatus().code() != 500) {
+      dumpAllThreads("unexpected 500");
+    }
     assertThat(statusCode).isEqualTo(errorCode.getHttpStatus().code());
     JsonNode body = parseErrorBody(bodyText);
     // A UC envelope carries error_code and message at the top level, plus a details array whose
@@ -606,5 +609,18 @@ public class TestUtils {
          "summary": {"operation": "append"}, "manifest-list": "%s/metadata/snap-%d.avro"}\
         """
             .formatted(id, parent, sequenceNumber, id * 1000, tableLocation, id));
+  }
+
+  // [PROBE] print the stack of every thread, to see where a stalled request is parked.
+  public static void dumpAllThreads(String why) {
+    StringBuilder out = new StringBuilder("[PROBE-DUMP] " + why + "\n");
+    for (var e : Thread.getAllStackTraces().entrySet()) {
+      out.append('"').append(e.getKey().getName()).append("\" ").append(e.getKey().getState());
+      out.append('\n');
+      for (StackTraceElement f : e.getValue()) {
+        out.append("    at ").append(f).append('\n');
+      }
+    }
+    System.out.println(out);
   }
 }
