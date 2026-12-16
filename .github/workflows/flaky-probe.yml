@@ -36,10 +36,12 @@ jobs:
       - name: Run the server tests
         env:
           UC_TEST_DATABASE: ${{ matrix.db }}
+          # JFR plus BlockHound's class redefinition crashes JDK 17 (SIGSEGV in line_number_from_bci).
+          JFR_OPT: ${{ matrix.java == '17' && '-Dprobe.jfr=off' || '-XX:StartFlightRecording=settings=profile,filename=server.jfr,dumponexit=true,maxsize=400m' }}
         run: |
           set -o pipefail
           build/sbt -J-Xmx4G \
-            "set server / Test / javaOptions ++= Seq(\"-XX:+AllowRedefinitionToAddDeleteMethods\", \"-XX:StartFlightRecording=settings=profile,filename=$RUNNER_TEMP/probe/server.jfr,dumponexit=true,maxsize=400m\")" \
+            "set server / Test / javaOptions ++= Seq(\"-XX:+AllowRedefinitionToAddDeleteMethods\", \"$JFR_OPT\")" \
             server/test 2>&1 | tee "$RUNNER_TEMP/probe/test-output.txt"
       - name: Summarize
         if: always()
@@ -54,5 +56,8 @@ jobs:
         if: always()
         with:
           name: probe-${{ matrix.db }}-${{ matrix.run }}
-          path: ${{ runner.temp }}/probe
+          path: |
+            ${{ runner.temp }}/probe
+            server/server.jfr
+            server/hs_err_pid*
           retention-days: 3
