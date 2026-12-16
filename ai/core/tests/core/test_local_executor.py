@@ -2,6 +2,7 @@ import asyncio
 import concurrent.futures
 import functools
 import importlib
+import importlib.util
 import logging
 import mmap
 import multiprocessing
@@ -676,3 +677,49 @@ def test_function_built_from_source_is_still_restricted(body):
     succeeded, result = run_in_sandbox(func, {})
     assert not succeeded
     assert "is restricted" in result
+
+
+NONCANONICAL_LIBRARY_SOURCE = '''\
+def read_text(path):
+    with open(path) as f:
+        return f.read()
+
+
+def import_sys():
+    import sys as imported_sys
+
+    return "library imported sys" if imported_sys else None
+'''
+
+
+@pytest.mark.parametrize("entry", ["replaced", "unregistered"])
+@pytest.mark.parametrize("operation", ["open", "import"])
+def test_noncanonical_library_namespace_is_allowed(operation, entry, tmp_path, monkeypatch):
+    source = tmp_path / "noncanonicallib.py"
+    source.write_text(NONCANONICAL_LIBRARY_SOURCE)
+    spec = importlib.util.spec_from_file_location("noncanonicallib", source)
+    library = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(library)
+    if entry == "replaced":
+        monkeypatch.setitem(sys.modules, "noncanonicallib", type(sys)("noncanonicallib"))
+    else:
+        monkeypatch.delitem(sys.modules, "noncanonicallib", raising=False)
+
+    data = tmp_path / "data.txt"
+    data.write_text("library contents")
+    if operation == "open":
+
+        def func(path):
+            return library.read_text(path)
+
+        expected = "library contents"
+    else:
+
+        def func(path):
+            return library.import_sys()
+
+        expected = "library imported sys"
+
+    succeeded, result = run_in_sandbox(func, {"path": str(data)})
+    assert succeeded, result
+    assert result == expected
