@@ -22,6 +22,7 @@ import io.unitycatalog.server.utils.CooperativeDeadline;
 import io.unitycatalog.server.utils.IcebergRestClient;
 import io.unitycatalog.server.utils.LocalMappingFileOperations;
 import io.unitycatalog.server.utils.NormalizedURL;
+import io.unitycatalog.server.utils.ServerProperties;
 import io.unitycatalog.server.utils.ServerProperties.Property;
 import io.unitycatalog.server.utils.TestUtils;
 import java.nio.file.Files;
@@ -96,6 +97,27 @@ public class IcebergRestCatalogCredentialVendingTest extends BaseCRUDTestWithMoc
     // registered after the server starts, so keep the instance.
     mappingFileOperations = new LocalMappingFileOperations(fileOperations, expectedCredentials);
     return mappingFileOperations;
+  }
+
+  private volatile boolean failVending;
+
+  @Override
+  protected void setUpCredentialOperations(ServerProperties serverProperties) {
+    super.setUpCredentialOperations(serverProperties);
+    cloudCredentialVendor = org.mockito.Mockito.spy(cloudCredentialVendor);
+    org.mockito.Mockito.doAnswer(
+            inv -> {
+              if (failVending
+                  && java.util.Arrays.stream(Thread.currentThread().getStackTrace())
+                      .anyMatch(f -> f.getMethodName().equals("getTableConfig"))) {
+                throw new io.unitycatalog.server.exception.BaseException(
+                    io.unitycatalog.server.exception.ErrorCode.FAILED_PRECONDITION,
+                    "Azure storage rejected the delegation key request");
+              }
+              return inv.callRealMethod();
+            })
+        .when(cloudCredentialVendor)
+        .vendCredential(org.mockito.ArgumentMatchers.any());
   }
 
   @BeforeEach
@@ -338,5 +360,44 @@ public class IcebergRestCatalogCredentialVendingTest extends BaseCRUDTestWithMoc
               assertThat(r.getLocation()).startsWith("file:");
               assertThat(r.getExpiresAt()).isNull(); // nothing was issued
             });
+  }
+
+  /**
+   * A direct create whose response-time credential vending fails must not report a rejected create.
+   */
+  @Test
+  public void directCreateSucceedsWhenResponseVendingFailsAfterRegistration() throws Exception {
+    String root =
+        "abfss://test-container@"
+            + CONFIGURED_BUCKET
+            + ".dfs.core.windows.net"
+            + testDirectoryRoot.toAbsolutePath()
+            + "/azfail";
+    createCloudCatalog(CLOUD_CATALOG, root, testDirectoryRoot.toAbsolutePath().resolve("azfail"));
+    Schema schema = new Schema(Types.NestedField.required(1, "id", Types.LongType.get()));
+    failVending = true;
+    Throwable thrown = null;
+    try {
+      icebergClient.createTable(
+          CLOUD_CATALOG,
+          TestUtils.SCHEMA_NAME,
+          CreateTableRequest.builder()
+              .withName(TestUtils.TABLE_NAME)
+              .withSchema(schema)
+              .withLocation(root + "/ext_iceberg")
+              .build());
+    } catch (Throwable t) {
+      thrown = t;
+    }
+    failVending = false;
+    boolean exists =
+        new TablesApi(TestUtils.createApiClient(serverConfig))
+                .getTable(
+                    CLOUD_CATALOG + "." + TestUtils.SCHEMA_NAME + "." + TestUtils.TABLE_NAME,
+                    false,
+                    false,
+                    false)
+            != null;
+    assertThat(thrown).as("create reported failure although table exists=" + exists).isNull();
   }
 }
