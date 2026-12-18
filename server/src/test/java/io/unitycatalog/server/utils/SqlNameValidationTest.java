@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import com.linecorp.armeria.common.AggregatedHttpRequest;
+import com.linecorp.armeria.common.HttpData;
 import com.linecorp.armeria.common.HttpMethod;
 import com.linecorp.armeria.common.MediaType;
 import com.linecorp.armeria.server.ServiceConfig;
@@ -357,5 +359,20 @@ public class SqlNameValidationTest {
       assertThat(NameFrontDoor.isUtf8Json(MediaType.JSON, body)).as(bad).isFalse();
       assertThat(NameFrontDoor.isUtf8Json(MediaType.JSON_UTF_8, body)).as(bad).isFalse();
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"us-ascii", "iso-8859-1"})
+  public void rewrittenBodyReadsTheSameUnderItsDeclaredCharset(String charsetName)
+      throws Exception {
+    MediaType type = MediaType.parse("application/json; charset=" + charsetName);
+    byte[] sent = "{\"name\":\"\\u00c9x\"}".getBytes(StandardCharsets.US_ASCII);
+    assertThat(NameFrontDoor.isUtf8Json(type, sent)).isTrue();
+    byte[] lowered = NameFrontDoor.lowerFields(sent, Set.of(List.of("name")));
+    // The handler decodes by the declared charset, as Armeria's JacksonRequestConverterFunction.
+    String decoded =
+        AggregatedHttpRequest.of(HttpMethod.POST, "/", type, HttpData.wrap(lowered))
+            .content(type.charset(StandardCharsets.UTF_8));
+    assertThat(new ObjectMapper().readTree(decoded).get("name").asText()).isEqualTo("éx");
   }
 }
