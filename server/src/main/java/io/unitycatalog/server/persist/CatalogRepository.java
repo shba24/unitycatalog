@@ -299,6 +299,7 @@ public class CatalogRepository {
           // Delete properties
           PropertyRepository.findProperties(session, catalogInfo.getId(), Constants.CATALOG)
               .forEach(session::remove);
+          TagAssignmentRepository.deleteForEntity(session, catalogInfo.getId());
 
           deleted.add(
               new DeletedResource(SecurableType.CATALOG, catalogInfo.getId().toString(), null));

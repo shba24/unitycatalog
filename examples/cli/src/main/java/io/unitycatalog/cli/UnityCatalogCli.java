@@ -162,6 +162,9 @@ public class UnityCatalogCli {
         case CliUtils.PERMISSION:
           PermissionCli.handle(cmd, apiClient);
           break;
+        case CliUtils.TAG:
+          TagCli.handle(cmd, apiClient);
+          break;
         case CliUtils.USER:
           UserCli.handle(cmd, getControlClient(cmd));
           break;

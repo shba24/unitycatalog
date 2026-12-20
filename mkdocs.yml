@@ -20,6 +20,7 @@ nav:
           - Schemas: usage/api/schemas.md
           - Tables: usage/api/tables.md
           - Volumes: usage/api/volumes.md
+          - Tags: usage/api/tags.md
           - Functions: usage/api/functions.md
           - Models: usage/api/models.md
           - UC Delta API: usage/api/delta.md
@@ -29,6 +30,7 @@ nav:
           - Formats: usage/tables/formats.md
           - UniForm: usage/tables/uniform.md
       - Volumes: usage/volumes.md
+      - Tags: usage/tags.md
       - Functions: usage/functions.md
       - Models: usage/models.md
       - Metric Views: usage/metric-views.md

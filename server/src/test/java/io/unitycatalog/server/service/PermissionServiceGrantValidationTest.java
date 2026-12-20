@@ -283,7 +283,8 @@ public class PermissionServiceGrantValidationTest {
                   Privilege.READ_VOLUME,
                   Privilege.WRITE_VOLUME,
                   Privilege.CREATE_MODEL,
-                  Privilege.CREATE_MODEL_VERSION);
+                  Privilege.CREATE_MODEL_VERSION,
+                  Privilege.APPLY_TAG);
           case SCHEMA ->
               Set.of(
                   Privilege.MANAGE,
@@ -297,12 +298,19 @@ public class PermissionServiceGrantValidationTest {
                   Privilege.READ_VOLUME,
                   Privilege.WRITE_VOLUME,
                   Privilege.CREATE_MODEL,
-                  Privilege.CREATE_MODEL_VERSION);
-          case TABLE -> Set.of(Privilege.SELECT, Privilege.MODIFY, Privilege.MANAGE);
+                  Privilege.CREATE_MODEL_VERSION,
+                  Privilege.APPLY_TAG);
+          case TABLE ->
+              Set.of(Privilege.SELECT, Privilege.MODIFY, Privilege.MANAGE, Privilege.APPLY_TAG);
           case FUNCTION -> Set.of(Privilege.EXECUTE, Privilege.MANAGE);
           case REGISTERED_MODEL ->
               Set.of(Privilege.EXECUTE, Privilege.CREATE_MODEL_VERSION, Privilege.MANAGE);
-          case VOLUME -> Set.of(Privilege.READ_VOLUME, Privilege.WRITE_VOLUME, Privilege.MANAGE);
+          case VOLUME ->
+              Set.of(
+                  Privilege.READ_VOLUME,
+                  Privilege.WRITE_VOLUME,
+                  Privilege.MANAGE,
+                  Privilege.APPLY_TAG);
           case EXTERNAL_LOCATION ->
               Set.of(
                   Privilege.BROWSE,
@@ -345,6 +353,48 @@ public class PermissionServiceGrantValidationTest {
           List.of(new PermissionsChange().principal("reader").remove(List.of(privilege)));
       assertThatCode(() -> PermissionService.validateAddedPrivileges(type, removals))
           .doesNotThrowAnyException();
+    }
+  }
+
+  private static Stream<Arguments> applyTagOnAnyType() {
+    return Stream.of(true, false)
+        .flatMap(
+            strict ->
+                Stream.of(
+                        SecurableType.CATALOG,
+                        SecurableType.SCHEMA,
+                        SecurableType.TABLE,
+                        SecurableType.VOLUME,
+                        SecurableType.FUNCTION,
+                        SecurableType.REGISTERED_MODEL,
+                        SecurableType.EXTERNAL_LOCATION,
+                        SecurableType.CREDENTIAL,
+                        SecurableType.METASTORE)
+                    .map(type -> Arguments.of(strict, type)));
+  }
+
+  /** APPLY TAG, like MANAGE, is validated whether or not strict privilege checks are on. */
+  @ParameterizedTest
+  @MethodSource("applyTagOnAnyType")
+  public void applyTagGrantIsValidatedInBothStrictModes(
+      boolean strictPrivilegeChecks, SecurableType type) throws Exception {
+    service = service(strictPrivilegeChecks);
+    String json = "{'changes': [{'principal': 'alice@example.com', 'add': ['APPLY TAG']}]}";
+    Set<SecurableType> taggable =
+        Set.of(
+            SecurableType.CATALOG, SecurableType.SCHEMA, SecurableType.TABLE, SecurableType.VOLUME);
+
+    if (taggable.contains(type)) {
+      update(type, json);
+      verify(authorizer).grantAuthorization(aliceId, resourceId, Privileges.APPLY_TAG);
+    } else {
+      assertThatThrownBy(() -> update(type, json))
+          .isInstanceOfSatisfying(
+              BaseException.class,
+              exception ->
+                  assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.INVALID_ARGUMENT))
+          .hasMessage("Privilege APPLY TAG cannot be granted on " + type.getValue());
+      verify(authorizer, never()).grantAuthorization(any(), any(), any());
     }
   }
 }

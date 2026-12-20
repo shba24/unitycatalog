@@ -749,7 +749,15 @@ public class IcebergRestCatalogServiceTest {
     NormalizedURL written = writtenMetadataLocation();
     verify(tableRepository)
         .commitIcebergTable(
-            eq("cat"), eq("ns"), eq("tbl"), eq(currentLocation), eq(written), any(), any());
+            eq("cat"),
+            eq("ns"),
+            eq("tbl"),
+            eq(currentLocation),
+            eq(written),
+            any(),
+            any(),
+            any(),
+            any());
     assertThat(response.metadataLocation()).isEqualTo(written.toString());
     assertThat(response.tableMetadata().properties()).containsEntry("k", "v");
     assertThat(response.config()).isEmpty();
@@ -824,7 +832,7 @@ public class IcebergRestCatalogServiceTest {
     verify(metadataService, never()).writeTableMetadata(any(), any(), any());
     verify(metadataService, never()).deleteTableMetadata(any(), any());
     verify(tableRepository, never())
-        .commitIcebergTable(any(), any(), any(), any(), any(), any(), any());
+        .commitIcebergTable(any(), any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -1216,7 +1224,7 @@ public class IcebergRestCatalogServiceTest {
     verify(metadataService, never()).writeTableMetadata(any(), any(), any());
     verify(metadataService, never()).deleteTableMetadata(any(), any());
     verify(tableRepository, never())
-        .commitIcebergTable(any(), any(), any(), any(), any(), any(), any());
+        .commitIcebergTable(any(), any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   /** The error response the Iceberg REST catalog sends for {@code failure}. */
@@ -1360,7 +1368,7 @@ public class IcebergRestCatalogServiceTest {
     String current = commitProperty(inMemory, "2");
     doThrow(failure)
         .when(tableRepository)
-        .commitIcebergTable(any(), any(), any(), any(), any(), any(), any());
+        .commitIcebergTable(any(), any(), any(), any(), any(), any(), any(), any(), any());
 
     assertThatThrownBy(() -> commitProperty(inMemory, "3")).isSameAs(failure);
     assertThat(Stream.of(first, second, current).map(IN_MEMORY::fileExists).toList())
@@ -1484,7 +1492,8 @@ public class IcebergRestCatalogServiceTest {
               return metadataPointer.getAndSet(invocation.getArgument(4).toString());
             })
         .when(tableRepository)
-        .commitIcebergTable(eq("cat"), eq("ns"), eq("tbl"), any(), any(), any(), any());
+        .commitIcebergTable(
+            eq("cat"), eq("ns"), eq("tbl"), any(), any(), any(), any(), any(), any());
     when(fileOperations.getFileIO(any(), any()))
         .thenAnswer(
             invocation -> {
@@ -1562,7 +1571,8 @@ public class IcebergRestCatalogServiceTest {
                     TABLE_LOCATION));
     doAnswer(invocation -> metadataPointer.getAndSet(invocation.getArgument(4).toString()))
         .when(tableRepository)
-        .commitIcebergTable(eq("cat"), eq("ns"), eq("tbl"), any(), any(), any(), any());
+        .commitIcebergTable(
+            eq("cat"), eq("ns"), eq("tbl"), any(), any(), any(), any(), any(), any());
     return new IcebergRestCatalogService(
         authorizer, tableConfigService, inMemoryMetadata, repositories, serverProperties);
   }
@@ -1654,7 +1664,7 @@ public class IcebergRestCatalogServiceTest {
     doThrow(failure)
         .when(tableRepository)
         .commitIcebergTable(
-            eq("cat"), eq("ns"), eq("tbl"), eq(currentLocation), any(), any(), any());
+            eq("cat"), eq("ns"), eq("tbl"), eq(currentLocation), any(), any(), any(), any(), any());
     UpdateTableRequest request =
         new UpdateTableRequest(
             List.of(new UpdateRequirement.AssertTableUUID(base.uuid())),

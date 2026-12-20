@@ -116,6 +116,20 @@ public enum CliParams {
       "The JSON key file of the Google Cloud service account of a gcp_service_account_key"
           + " credential",
       "gcp_service_account_key_file"),
+  ENTITY_TYPE(
+      "entity_type",
+      "The type of the tagged entity: catalogs, schemas, tables, columns or volumes.",
+      "entity_type"),
+  ENTITY_NAME(
+      "entity_name",
+      "The full name of the tagged entity, such as catalog.schema.table for a table or"
+          + " catalog.schema.table.column for a column.",
+      "entity_name"),
+  TAG_KEY("tag_key", "The key of the tag.", "tag_key"),
+  TAG_VALUE(
+      "tag_value",
+      "The value of the tag. Leave it out for a tag that has a key only.",
+      "tag_value"),
   STORAGE_ROOT(
       "storage_root",
       "The storage root URL for managed tables/volumes within the catalog or schema.",

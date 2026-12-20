@@ -22,6 +22,7 @@ import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.hibernate.Session;
@@ -311,6 +312,16 @@ public class VolumeRepository {
     if (volumeInfoDAO == null) {
       throw new BaseException(ErrorCode.NOT_FOUND, "Volume not found: " + volumeName);
     }
+    // Lock the row as a tag write does, so a tag created while this waits cannot commit after the
+    // delete of the volume's tags below and be left without a volume.
+    RepositoryUtils.lockByKey(
+        session,
+        VolumeInfoDAO.class,
+        volumeInfoDAO.getId(),
+        Map.of("name", volumeName, "schemaId", schemaId),
+        "volume '" + volumeName + "'",
+        () -> new BaseException(ErrorCode.NOT_FOUND, "Volume not found: " + volumeName));
+    TagAssignmentRepository.deleteForEntity(session, volumeInfoDAO.getId());
     if (VolumeType.MANAGED.getValue().equals(volumeInfoDAO.getVolumeType())) {
       queueManagedVolumeCleanup(session, volumeInfoDAO);
     }

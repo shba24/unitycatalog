@@ -30,6 +30,8 @@ import io.unitycatalog.server.exception.ErrorCode;
 import io.unitycatalog.server.model.ColumnInfo;
 import io.unitycatalog.server.model.DeltaCommitInfo;
 import io.unitycatalog.server.model.TableType;
+import io.unitycatalog.server.persist.ColumnTagReconciler;
+import io.unitycatalog.server.persist.ColumnTagReconciler.ColumnKey;
 import io.unitycatalog.server.persist.MutablePropertyMap;
 import io.unitycatalog.server.persist.dao.ColumnInfoDAO;
 import io.unitycatalog.server.persist.dao.TableInfoDAO;
@@ -565,6 +567,7 @@ public final class DeltaUpdateTableMapper {
     // Source of the new schema: the request when set-columns is present, otherwise the existing
     // DAO with partition indices cleared so applyPartitionColumns can re-stamp them below.
     List<ColumnInfo> newColumns;
+    List<DeltaStructField> incomingFields = null;
     if (setSchema.isPresent()) {
       DeltaStructType columns =
           ValidationUtils.checkNotNull(
@@ -577,6 +580,7 @@ public final class DeltaUpdateTableMapper {
       }
       ColumnUtils.validateStructType(columns, "columns");
       validateColumnMappingGuards(dao, fields, columnMappingMode, requestedMode, currentProperties);
+      incomingFields = fields;
       newColumns = ColumnUtils.toColumnInfos(fields);
     } else {
       newColumns = ColumnInfoDAO.toList(dao.getColumns());
@@ -602,9 +606,46 @@ public final class DeltaUpdateTableMapper {
           c.setId(UUID.randomUUID());
           c.setTable(dao);
         });
+    if (incomingFields != null) {
+      reconcileColumnTags(session, dao, incomingFields, columnMappingMode);
+    }
     dao.getColumns().clear();
     session.flush();
     dao.getColumns().addAll(newColumnDAOs);
+  }
+
+  /**
+   * Keeps the tags of the columns the new schema keeps, and moves those of a renamed column.
+   * Columns are matched by their column mapping identity (see {@link #identityKeyOf}) when the
+   * stored and the incoming schema both carry it, which is how Delta reads a renamed column.
+   * Otherwise, for a table without column mapping or a request that enables it, only an exact name
+   * matches.
+   */
+  private static void reconcileColumnTags(
+      Session session,
+      TableInfoDAO dao,
+      List<DeltaStructField> incoming,
+      ColumnMappingMode tableMode) {
+    ColumnMappingMode mode =
+        tableMode == ColumnMappingMode.NONE ? ColumnMappingMode.NAME : tableMode;
+    List<DeltaStructField> stored = readableStoredFields(dao);
+    boolean byIdentity =
+        tableMode != ColumnMappingMode.NONE
+            && carriesKey(stored, mode.metadataKey())
+            && carriesKey(incoming, mode.metadataKey());
+    Map<String, String> storedIdentities = new HashMap<>();
+    if (byIdentity) {
+      stored.forEach(f -> storedIdentities.put(f.getName(), identityOrNull(f, mode)));
+    }
+    List<ColumnKey> before =
+        dao.getColumns().stream()
+            .map(c -> new ColumnKey(c.getName(), storedIdentities.get(c.getName())))
+            .toList();
+    List<ColumnKey> after =
+        incoming.stream()
+            .map(f -> new ColumnKey(f.getName(), byIdentity ? identityOrNull(f, mode) : null))
+            .toList();
+    ColumnTagReconciler.reconcile(session, dao.getId(), before, after);
   }
 
   // ---------------------------------------------------------------------- column-mapping guards
@@ -1054,6 +1095,10 @@ public final class DeltaUpdateTableMapper {
     return meta.get(TableProperties.COLUMN_MAPPING_PHYSICAL_NAME) instanceof String s
         ? s.toLowerCase(Locale.ROOT)
         : null;
+  }
+
+  private static String identityOrNull(DeltaStructField field, ColumnMappingMode mode) {
+    return field.getMetadata() == null ? null : identityKeyOf(field, mode);
   }
 
   /**

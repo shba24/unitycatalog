@@ -21,6 +21,7 @@ import io.unitycatalog.server.persist.dao.SchemaInfoDAO;
 import io.unitycatalog.server.persist.dao.StagingTableDAO;
 import io.unitycatalog.server.persist.dao.StorageCleanupTaskDAO;
 import io.unitycatalog.server.persist.dao.TableInfoDAO;
+import io.unitycatalog.server.persist.dao.TagAssignmentDAO;
 import io.unitycatalog.server.persist.dao.TokenRevocationDAO;
 import io.unitycatalog.server.persist.dao.UserDAO;
 import io.unitycatalog.server.persist.dao.VolumeInfoDAO;
@@ -335,6 +336,7 @@ public class HibernateConfigurator implements AutoCloseable {
       configuration.addAnnotatedClass(DependencyDAO.class);
       configuration.addAnnotatedClass(StorageCleanupTaskDAO.class);
       configuration.addAnnotatedClass(TokenRevocationDAO.class);
+      configuration.addAnnotatedClass(TagAssignmentDAO.class);
       if (openSharingEnabled) {
         OpenSharing.entities().forEach(configuration::addAnnotatedClass);
       }

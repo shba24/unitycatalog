@@ -50,6 +50,7 @@ public class CliUtils {
   public static final String REGISTERED_MODEL = "registered_model";
   public static final String MODEL_VERSION = "model_version";
   public static final String PERMISSION = "permission";
+  public static final String TAG = "tag";
   public static final String USER = "user";
 
   public static final String CREATE = "create";
@@ -326,6 +327,22 @@ public class CliUtils {
                           List.of(CliParams.ID),
                           List.of(CliParams.NAME, CliParams.EXTERNAL_ID, CliParams.EMAIL)));
                   put(DELETE, new CliOptions(List.of(CliParams.ID), List.of()));
+                }
+              });
+          put(
+              TAG,
+              new HashMap<String, CliOptions>() {
+                {
+                  List<CliParams> entity = List.of(CliParams.ENTITY_TYPE, CliParams.ENTITY_NAME);
+                  List<CliParams> tag =
+                      List.of(CliParams.ENTITY_TYPE, CliParams.ENTITY_NAME, CliParams.TAG_KEY);
+                  put(CREATE, new CliOptions(tag, List.of(CliParams.TAG_VALUE)));
+                  put(GET, new CliOptions(tag, List.of()));
+                  put(UPDATE, new CliOptions(tag, List.of(CliParams.TAG_VALUE)));
+                  put(DELETE, new CliOptions(tag, List.of()));
+                  put(
+                      LIST,
+                      new CliOptions(entity, List.of(CliParams.MAX_RESULTS, CliParams.PAGE_TOKEN)));
                 }
               });
           put(

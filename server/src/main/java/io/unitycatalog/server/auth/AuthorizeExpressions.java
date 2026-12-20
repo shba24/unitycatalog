@@ -349,4 +349,67 @@ public final class AuthorizeExpressions {
    * can view all grants, so the only requirement here is that the caller is authenticated.
    */
   public static final String GET_RESOURCE_AUTHORIZATION = "#principal != null";
+
+  /**
+   * Volume metadata read access, shared by get and list of volumes and by reading tags on a volume.
+   * Metastore and catalog {@code READ_METADATA} need no usage grants; schema scope needs {@code
+   * USE_CATALOG}; volume scope needs both usage grants.
+   */
+  public static final String GET_VOLUME =
+      """
+      #authorizeAny(#principal, #metastore, OWNER, READ_METADATA) ||
+      #authorizeAny(#principal, #catalog, OWNER, MANAGE, READ_METADATA) ||
+      (#authorize(#principal, #catalog, USE_CATALOG) &&
+          #authorizeAny(#principal, #schema, OWNER, MANAGE, READ_METADATA)) ||
+      (#authorize(#principal, #schema, USE_SCHEMA) &&
+          #authorize(#principal, #catalog, USE_CATALOG) &&
+          #authorizeAny(#principal, #volume, OWNER, MANAGE, READ_VOLUME, READ_METADATA))
+      """;
+
+  /**
+   * Writing a tag (create, update, delete) on the entity named by {@code #entity_type}: ownership
+   * of the entity or {@code APPLY_TAG} on it or a parent, plus the usage privileges of its parents
+   * (owning a parent counts as holding its usage privilege). Ownership of a parent does not permit
+   * tagging, and neither does {@code MANAGE}. A column is checked on its table. Anything else is
+   * denied.
+   */
+  public static final String TAG_WRITE =
+      """
+      #entity_type == 'catalogs' ? #authorizeAny(#principal, #catalog, OWNER, APPLY_TAG) :
+      #entity_type == 'schemas' ?
+          (#authorizeAny(#principal, #catalog, OWNER, USE_CATALOG) &&
+            #authorizeAny(#principal, #schema, OWNER, APPLY_TAG)) :
+      (#entity_type == 'tables' || #entity_type == 'columns') ?
+          (#authorizeAny(#principal, #catalog, OWNER, USE_CATALOG) &&
+            #authorizeAny(#principal, #schema, OWNER, USE_SCHEMA) &&
+            #authorizeAny(#principal, #table, OWNER, APPLY_TAG)) :
+      #entity_type == 'volumes' ?
+          (#authorizeAny(#principal, #catalog, OWNER, USE_CATALOG) &&
+            #authorizeAny(#principal, #schema, OWNER, USE_SCHEMA) &&
+            #authorizeAny(#principal, #volume, OWNER, APPLY_TAG)) :
+      false
+      """;
+
+  /**
+   * Reading the tags of the entity named by {@code #entity_type}: the access that reads the
+   * entity's metadata, or {@code BROWSE} on its catalog. A column is checked on its table.
+   */
+  public static final String TAG_READ =
+      "#entity_type == 'catalogs' ? ("
+          + GET_CATALOG
+          + " || "
+          + BROWSE_CATALOG
+          + ") : #entity_type == 'schemas' ? ("
+          + GET_SCHEMA
+          + " || "
+          + BROWSE_CATALOG
+          + ") : (#entity_type == 'tables' || #entity_type == 'columns') ? ("
+          + GET_TABLE
+          + " || "
+          + BROWSE_CATALOG
+          + ") : #entity_type == 'volumes' ? ("
+          + GET_VOLUME
+          + " || "
+          + BROWSE_CATALOG
+          + ") : false";
 }

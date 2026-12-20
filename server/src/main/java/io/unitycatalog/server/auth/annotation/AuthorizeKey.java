@@ -80,8 +80,10 @@ public @interface AuthorizeKey {
   /**
    * A custom extractor that computes the value from the bound request body, used when a field
    * lookup by {@link #key} cannot express it. When set (non-default), {@link #key} names the SpEL
-   * variable and no {@code @Param} may be present. Defaults to the sentinel {@link
-   * AuthorizeValueExtractor} itself, meaning "no extractor: use {@link #key}".
+   * variable. {@code @Param} may be present only when the extractor implements {@link
+   * AuthorizeValueExtractor#extractFromPath}; it then reads all of the request's path parameters.
+   * Defaults to the sentinel {@link AuthorizeValueExtractor} itself, meaning "no extractor: use
+   * {@link #key}".
    */
   Class<? extends AuthorizeValueExtractor> extractor() default AuthorizeValueExtractor.class;
 }
