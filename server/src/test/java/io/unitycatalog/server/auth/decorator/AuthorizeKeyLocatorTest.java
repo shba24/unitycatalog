@@ -23,6 +23,14 @@ public class AuthorizeKeyLocatorTest {
     }
   }
 
+  /** An extractor that also reads the request's path parameters. */
+  public static class PathExtractor extends UpperCaseExtractor {
+    @Override
+    public Object extractFromPath(Map<String, String> pathParams) {
+      return pathParams.get("name").toUpperCase();
+    }
+  }
+
   @Test
   public void resourceKeyVariableNameUsesSecurableType() {
     AuthorizeKeyLocator l =
@@ -131,6 +139,31 @@ public class AuthorizeKeyLocatorTest {
   }
 
   @Test
+  public void fromAcceptsPathCapableExtractorCombinedWithParam() {
+    Parameter parameter = parameterOf("pathExtractorWithParam", String.class);
+    AuthorizeKeyLocator l =
+        AuthorizeKeyLocator.from(parameter.getAnnotation(AuthorizeResourceKey.class), parameter);
+    assertThat(l.getSource()).isEqualTo(AuthorizeKeyLocator.Source.PARAM);
+    assertThat(l.getType()).contains(SecurableType.TABLE);
+    assertThat(l.getExtractor().extractFromPath(Map.of("name", "abc"))).isEqualTo("ABC");
+  }
+
+  @Test
+  public void fromRejectsBodyOnlyResourceExtractorCombinedWithParam() {
+    Parameter parameter = parameterOf("bodyOnlyResourceExtractorWithParam", String.class);
+    AuthorizeResourceKey key = parameter.getAnnotation(AuthorizeResourceKey.class);
+    assertThatThrownBy(() -> AuthorizeKeyLocator.from(key, parameter))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("@Param");
+  }
+
+  @Test
+  public void bodyOnlyExtractorRejectsPathParameters() {
+    assertThatThrownBy(() -> new UpperCaseExtractor().extractFromPath(Map.of()))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
   public void fromRejectsAuthorizeKeyExtractorWithoutKey() {
     Parameter parameter = parameterOf("extractorWithoutKey", String.class);
     AuthorizeKey key = parameter.getAnnotation(AuthorizeKey.class);
@@ -167,6 +200,18 @@ public class AuthorizeKeyLocatorTest {
   private void resourceWithSkipWhen(
       @Param("table") @AuthorizeResourceKey(value = SecurableType.TABLE, skipWhen = "staged_create")
           String table) {}
+
+  @SuppressWarnings("unused")
+  private void pathExtractorWithParam(
+      @Param("name")
+          @AuthorizeResourceKey(value = SecurableType.TABLE, extractor = PathExtractor.class)
+          String name) {}
+
+  @SuppressWarnings("unused")
+  private void bodyOnlyResourceExtractorWithParam(
+      @Param("name")
+          @AuthorizeResourceKey(value = SecurableType.TABLE, extractor = UpperCaseExtractor.class)
+          String name) {}
 
   @SuppressWarnings("unused")
   private void extractorWithParam(

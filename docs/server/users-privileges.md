@@ -68,6 +68,14 @@ and catalog grants need no usage grants. A schema grant needs `USE CATALOG`. A t
 volume, or model grant needs both `USE CATALOG` and `USE SCHEMA`. It does not permit data access,
 inference, temporary credentials, writes, or permission changes.
 
+`APPLY TAG` permits creating, updating, and deleting [tags](../usage/tags.md) on an object without
+owning it, so a data steward can classify data. It can be granted on a catalog, schema, table
+(including views), or volume. A grant on a catalog or schema also covers the objects inside it,
+and a table grant covers the table's columns. The caller also needs `USE CATALOG` on the catalog
+and `USE SCHEMA` on the schema of the object. Owning a catalog or schema, or holding `MANAGE`, does
+not by itself permit tagging the objects inside it. Granting `APPLY TAG` on any other object type
+fails with `INVALID_ARGUMENT`, whether or not strict privilege checks are enabled.
+
 ## Viewing Grants
 
 `permission get` lists the privileges granted directly on an object. Add `--principal` to list only

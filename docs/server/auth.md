@@ -371,7 +371,7 @@ to authorize.
 The setting covers:
 
 - [Grant validation](#valid-privilege-grants): Reject new grants on the wrong object type.
-  `MANAGE` grants are always validated. Existing invalid grants can still be removed.
+  `MANAGE` and `APPLY TAG` grants are always validated. Existing invalid grants can still be removed.
 - [Iceberg credentials](#table-credential-permissions): returning credentials from `loadTable`
   or `loadCredentials` requires `USE CATALOG`, `USE SCHEMA`, and `SELECT`, or ownership at each level.
 - Table metadata: `MODIFY` no longer substitutes for `SELECT` for table details, listings,
@@ -461,6 +461,7 @@ Grant validation also runs when `server.authorization=disable`.
 | `CREATE EXTERNAL VOLUME`, `CREATE MANAGED STORAGE` | External location |
 | `READ METADATA` | Metastore, catalog, schema, table, function, volume, registered model, external location, storage credential |
 | `MANAGE` | Catalog, schema, table/view, volume, function, registered model, external location, storage credential |
+| `APPLY TAG` | Catalog, schema, table/view, volume |
 
 Volume write credentials require `USE CATALOG` and `USE SCHEMA`, plus both `READ VOLUME`
 and `WRITE VOLUME`. Volume ownership satisfies the volume check. Catalog or schema ownership

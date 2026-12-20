@@ -45,6 +45,7 @@ import io.unitycatalog.server.model.StagingTableInfo;
 import io.unitycatalog.server.model.TableInfo;
 import io.unitycatalog.server.model.TableType;
 import io.unitycatalog.server.persist.CatalogRepository;
+import io.unitycatalog.server.persist.ColumnTagReconciler.ColumnKey;
 import io.unitycatalog.server.persist.Repositories;
 import io.unitycatalog.server.persist.SchemaRepository;
 import io.unitycatalog.server.persist.StagingTableRepository;
@@ -88,6 +89,7 @@ import java.util.stream.Stream;
 import org.apache.iceberg.MetadataUpdate;
 import org.apache.iceberg.PartitionSpec;
 import org.apache.iceberg.RetryableValidationException;
+import org.apache.iceberg.Schema;
 import org.apache.iceberg.SortOrder;
 import org.apache.iceberg.TableMetadata;
 import org.apache.iceberg.UpdateRequirement;
@@ -523,6 +525,13 @@ public class IcebergRestCatalogService extends AuthorizedService implements Regi
    * before the storage session behind them expires; without it a client holding a table loses
    * access when that session ends.
    */
+  /** The top-level columns of {@code schema}, each with its Iceberg field id as its stable id. */
+  private static List<ColumnKey> columnKeys(Schema schema) {
+    return schema.columns().stream()
+        .map(field -> new ColumnKey(field.name(), String.valueOf(field.fieldId())))
+        .toList();
+  }
+
   private static String credentialsEndpoint(String catalog, String namespace, String table) {
     return "v1/%s%s/namespaces/%s/tables/%s/credentials"
         .formatted(
@@ -888,6 +897,8 @@ public class IcebergRestCatalogService extends AuthorizedService implements Regi
           metadataLocation.toString(),
           newMetadataLocation,
           columns,
+          columnKeys(base.schema()),
+          columnKeys(updated.schema()),
           updated.properties());
     } catch (RuntimeException e) {
       deleteMetadataIfRejected(e, newMetadataLocation, tableLocation);

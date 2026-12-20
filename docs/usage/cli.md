@@ -753,6 +753,82 @@ bin/uc volume delete \
 1. `full_name`: The full name of the volume, which is a concatenation of the catalog name,
    schema name, and volume name separated by dots (e.g., `catalog_name.schema_name.volume_name`).
 
+## Tag Management CLI Usage
+
+You can use the Unity Catalog CLI to manage the [tags](./tags.md) of catalogs, schemas, tables, columns and
+volumes. An object is named by its type, one of `catalogs`, `schemas`, `tables`, `columns` or `volumes`, and its
+full name.
+
+### Create a Tag
+
+```sh
+bin/uc tag create \
+  --entity_type <entity_type> \ # (1)
+  --entity_name <entity_name> \ # (2)
+  --tag_key <tag_key> \ # (3)
+  [--tag_value <tag_value>] # (4)
+```
+
+1. `entity_type`: The type of the object: `catalogs`, `schemas`, `tables`, `columns` or `volumes`.
+2. `entity_name`: The full name of the object, for example `catalog.schema.table` or `catalog.schema.table.column`.
+3. `tag_key`: The key of the tag. It cannot contain any of `. , - = / :`.
+4. `tag_value`: _\[Optional\]_ The value of the tag. Leave it out for a tag with a key only.
+
+For example, to mark a column as personal data:
+
+```sh
+bin/uc tag create \
+  --entity_type columns \
+  --entity_name my_catalog.my_schema.my_table.email \
+  --tag_key pii \
+  --tag_value email
+```
+
+### Retrieve a Tag
+
+```sh
+bin/uc tag get \
+  --entity_type <entity_type> \
+  --entity_name <entity_name> \
+  --tag_key <tag_key>
+```
+
+### Update a Tag
+
+```sh
+bin/uc tag update \
+  --entity_type <entity_type> \
+  --entity_name <entity_name> \
+  --tag_key <tag_key> \
+  [--tag_value <tag_value>]
+```
+
+The command always updates the value of the tag, so leaving out `--tag_value` makes it a tag with a key only.
+
+### List the Tags of an Object
+
+```sh
+bin/uc tag list \
+  --entity_type <entity_type> \
+  --entity_name <entity_name> \
+  [--max_results <max_results>] \
+  [--page_token <page_token>]
+```
+
+The list holds the tags set on the object itself, not those of its parents or columns. With `--output json` it is
+printed as an object whose `tag_assignments` field holds the tags.
+
+### Delete a Tag
+
+```sh
+bin/uc tag delete \
+  --entity_type <entity_type> \
+  --entity_name <entity_name> \
+  --tag_key <tag_key>
+```
+
+Deleting a key the object does not have fails with a not-found error.
+
 ## Function Management CLI Usage
 
 You can use the Unity Catalog CLI to manage functions within your schema. The `bin/uc` script supports various operations such as creating, retrieving, listing, updating and deleting function. Let's take a look at each operation.

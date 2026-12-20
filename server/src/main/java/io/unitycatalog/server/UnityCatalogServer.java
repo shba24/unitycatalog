@@ -45,6 +45,7 @@ import io.unitycatalog.server.service.Scim2SelfService;
 import io.unitycatalog.server.service.Scim2UserService;
 import io.unitycatalog.server.service.StagingTableService;
 import io.unitycatalog.server.service.TableService;
+import io.unitycatalog.server.service.TagAssignmentService;
 import io.unitycatalog.server.service.TemporaryModelVersionCredentialsService;
 import io.unitycatalog.server.service.TemporaryPathCredentialsService;
 import io.unitycatalog.server.service.TemporaryTableCredentialsService;
@@ -536,6 +537,9 @@ public class UnityCatalogServer implements AutoCloseable {
         .annotate("catalogs", new CatalogService(authorizer, repositories, serverProperties))
         .annotate("schemas", schemaService)
         .annotate("volumes", new VolumeService(authorizer, repositories, serverProperties))
+        .annotate(
+            "entity-tag-assignments",
+            new TagAssignmentService(authorizer, repositories, serverProperties))
         .annotate("tables", new TableService(authorizer, repositories, serverProperties))
         .annotate(
             "staging-tables", new StagingTableService(authorizer, repositories, serverProperties))

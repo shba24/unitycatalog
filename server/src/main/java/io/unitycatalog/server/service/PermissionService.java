@@ -517,7 +517,9 @@ public class PermissionService implements UnityCatalogRestService {
       SecurableType securableType, List<PermissionsChange> changes, boolean strictPrivilegeChecks) {
     for (PermissionsChange change : changes) {
       for (Privilege privilege : change.getAdd()) {
-        if (!strictPrivilegeChecks && privilege != Privilege.MANAGE) {
+        if (!strictPrivilegeChecks
+            && privilege != Privilege.MANAGE
+            && privilege != Privilege.APPLY_TAG) {
           continue;
         }
         Set<SecurableType> validTypes =
@@ -544,6 +546,7 @@ public class PermissionService implements UnityCatalogRestService {
               case USE_SCHEMA, CREATE_TABLE, CREATE_FUNCTION, CREATE_VOLUME, CREATE_MODEL ->
                   Set.of(CATALOG, SCHEMA);
               case SELECT, MODIFY -> Set.of(CATALOG, SCHEMA, TABLE);
+              case APPLY_TAG -> Set.of(CATALOG, SCHEMA, TABLE, VOLUME);
               case EXECUTE -> Set.of(CATALOG, SCHEMA, FUNCTION, REGISTERED_MODEL);
               case CREATE_MODEL_VERSION -> Set.of(CATALOG, SCHEMA, REGISTERED_MODEL);
               case READ_VOLUME, WRITE_VOLUME -> Set.of(CATALOG, SCHEMA, VOLUME);

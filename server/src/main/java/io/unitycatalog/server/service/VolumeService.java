@@ -111,19 +111,8 @@ public class VolumeService extends AuthorizedService implements UnityCatalogRest
     return HttpResponse.ofJson(volumeInfo);
   }
 
-  private static final String LIST_AND_GET_AUTH_EXPRESSION =
-      """
-      #authorizeAny(#principal, #metastore, OWNER, READ_METADATA) ||
-      #authorizeAny(#principal, #catalog, OWNER, MANAGE, READ_METADATA) ||
-      (#authorize(#principal, #catalog, USE_CATALOG) &&
-          #authorizeAny(#principal, #schema, OWNER, MANAGE, READ_METADATA)) ||
-      (#authorize(#principal, #schema, USE_SCHEMA) &&
-          #authorize(#principal, #catalog, USE_CATALOG) &&
-          #authorizeAny(#principal, #volume, OWNER, MANAGE, READ_VOLUME, READ_METADATA))
-      """;
-
   @Get("")
-  @AuthorizeExpression(LIST_AND_GET_AUTH_EXPRESSION)
+  @AuthorizeExpression(AuthorizeExpressions.GET_VOLUME)
   @ResponseAuthorizeFilter(browse = AuthorizeExpressions.BROWSE_CATALOG)
   @AuthorizeResourceKey(METASTORE)
   public HttpResponse listVolumes(
@@ -140,7 +129,7 @@ public class VolumeService extends AuthorizedService implements UnityCatalogRest
   }
 
   @Get("/{full_name}")
-  @AuthorizeExpression(LIST_AND_GET_AUTH_EXPRESSION)
+  @AuthorizeExpression(AuthorizeExpressions.GET_VOLUME)
   @ResponseAuthorizeFilter(mode = SINGLE, browse = AuthorizeExpressions.BROWSE_CATALOG)
   @AuthorizeResourceKey(METASTORE)
   public HttpResponse getVolume(

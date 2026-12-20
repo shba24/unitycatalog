@@ -688,6 +688,8 @@ class ManagedTableCleanupTaskTest {
                       "metadata.json",
                       NormalizedURL.from(table.getUrl() + "/metadata-final.json"),
                       List.of(),
+                      List.of(),
+                      List.of(),
                       Map.of()))
           .isInstanceOfSatisfying(
               BaseException.class,

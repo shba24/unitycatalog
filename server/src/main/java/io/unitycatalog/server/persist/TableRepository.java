@@ -25,6 +25,7 @@ import io.unitycatalog.server.model.TableType;
 import io.unitycatalog.server.model.UpdateTable;
 import io.unitycatalog.server.observability.TableMetrics;
 import io.unitycatalog.server.observability.UnityCatalogMetrics;
+import io.unitycatalog.server.persist.ColumnTagReconciler.ColumnKey;
 import io.unitycatalog.server.persist.dao.CatalogInfoDAO;
 import io.unitycatalog.server.persist.dao.ColumnInfoDAO;
 import io.unitycatalog.server.persist.dao.CredentialDAO;
@@ -765,6 +766,8 @@ public class TableRepository {
       String expectedMetadataLocation,
       NormalizedURL newMetadataLocation,
       List<ColumnInfo> columns,
+      List<ColumnKey> columnsBefore,
+      List<ColumnKey> columnsAfter,
       Map<String, String> tableProperties) {
     String callerId = IdentityUtils.findPrincipalEmailAddress();
     String fullName = catalogName + "." + schemaName + "." + tableName;
@@ -797,6 +800,9 @@ public class TableRepository {
                     + " but found "
                     + dao.getIcebergMetadataLocation());
           }
+          // The metadata location matched, so the schema being replaced is the base the commit
+          // read.
+          ColumnTagReconciler.reconcile(session, dao.getId(), columnsBefore, columnsAfter);
           List<ColumnInfoDAO> newColumns = ColumnInfoDAO.fromList(columns);
           newColumns.forEach(
               column -> {
@@ -1775,6 +1781,12 @@ public class TableRepository {
             column.setId(UUID.randomUUID());
             column.setTable(dao);
           });
+      // A view update carries no stable column ids: a column keeps its tags only under its name.
+      ColumnTagReconciler.reconcile(
+          session,
+          dao.getId(),
+          dao.getColumns().stream().map(c -> ColumnKey.named(c.getName())).toList(),
+          columns.stream().map(c -> ColumnKey.named(c.getName())).toList());
       // Delete the old columns before inserting the new ones, which reuse their positions.
       dao.getColumns().clear();
       session.flush();
@@ -1958,6 +1970,8 @@ public class TableRepository {
     }
     PropertyRepository.findProperties(session, tableInfoDAO.getId(), Constants.TABLE)
         .forEach(session::remove);
+    // The tags of the table and of its columns share its id.
+    TagAssignmentRepository.deleteForEntity(session, tableInfoDAO.getId());
     // Delete the columns with one statement, not through the session's cascade. A commit can
     // replace the column rows while this drop waits for the lock; a DELETE reads the latest rows,
     // while the cascade first loads the columns with a plain read, which on MySQL REPEATABLE READ

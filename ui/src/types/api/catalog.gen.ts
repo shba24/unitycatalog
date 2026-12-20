@@ -4055,6 +4055,8 @@ export enum Privilege {
   CREATE_RECIPIENT = 'CREATE RECIPIENT',
   // USE RECIPIENT: Required privilege on the metastore to list and read every recipient, not only the recipients the user owns.
   USE_RECIPIENT = 'USE RECIPIENT',
+  // APPLY TAG: Allows creating, updating and deleting tag assignments on a catalog, schema, table, column or volume. Grantable on a catalog, schema, table or volume; also requires the usage privileges on the object's parents.
+  APPLY_TAG = 'APPLY TAG',
 }
 export enum CredentialPurpose {
   STORAGE = 'STORAGE',

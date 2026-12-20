@@ -16,6 +16,10 @@ tags:
   - name: Volumes
     description: |
       Volumes are a Unity Catalog capability for accessing, storing, governing, organizing and processing files. Use cases include running machine learning on unstructured data such as image, audio, video, or PDF files, organizing data sets during the data exploration stages in data science, working with libraries that require access to the local file system on cluster machines, storing library and config files of arbitrary formats such as .whl or .txt centrally and providing secure access across workspaces to it, or transforming and querying non-tabular data files in ETL.
+  - name: EntityTagAssignments
+    description: |
+      A tag assignment attaches a key and an optional value to a catalog, schema, table, column or volume.
+      Tags classify objects and are stored apart from their properties.
   - name: Functions
     description: |
       Functions implement User-Defined Functions (UDFs) in Unity Catalog.
@@ -713,6 +717,161 @@ paths:
           content:
             application/json:
               schema: {}
+  /entity-tag-assignments:
+    post:
+      tags:
+        - EntityTagAssignments
+      operationId: createEntityTagAssignment
+      summary: Create a tag assignment
+      description: |
+        Creates one tag assignment on a catalog, schema, table, column or volume. It fails with 409 when the
+        entity already has an assignment with this key; use update to change its value.
+        `update_time` and `updated_by` in the request are ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEntityTagAssignment'
+            examples:
+              CreateColumnTagExample:
+                summary: Tag a column
+                value:
+                  entity_type: columns
+                  entity_name: main.hr.patients.ssn
+                  tag_key: pii
+                  tag_value: ssn
+      responses:
+        '200':
+          description: The assignment was created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityTagAssignment'
+              examples:
+                CreateColumnTagExample:
+                  summary: Response of successful creation
+                  value:
+                    entity_type: columns
+                    entity_name: main.hr.patients.ssn
+                    tag_key: pii
+                    tag_value: ssn
+                    update_time: '2026-12-11T10:15:30Z'
+                    updated_by: steward@example.com
+  /entity-tag-assignments/{entity_type}/{entity_name}/tags/{tag_key}:
+    parameters:
+      - $ref: '#/components/parameters/TagEntityType'
+      - $ref: '#/components/parameters/TagEntityName'
+      - name: tag_key
+        in: path
+        description: The tag key
+        required: true
+        schema:
+          type: string
+    get:
+      tags:
+        - EntityTagAssignments
+      operationId: getEntityTagAssignment
+      summary: Get a tag assignment
+      description: |
+        Gets one tag assignment. It fails with 404 when the entity has no assignment with this key.
+      responses:
+        '200':
+          description: The assignment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityTagAssignment'
+    patch:
+      tags:
+        - EntityTagAssignments
+      operationId: updateEntityTagAssignment
+      summary: Update a tag assignment
+      description: |
+        Updates the value of one tag assignment. `tag_value` is the only updatable field.
+        When the body omits `tag_value` or sends an empty one, the tag becomes key-only.
+        The identity fields of the body, when present, must equal the path values.
+      parameters:
+        - name: update_mask
+          in: query
+          description: |
+            Comma-separated names of the fields to update, without spaces; `*` replaces all updatable fields.
+            Only `tag_value` is updatable.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntityTagAssignment'
+            examples:
+              UpdateTagValueExample:
+                summary: Change the value of a tag
+                value:
+                  tag_value: national_id
+      responses:
+        '200':
+          description: The updated assignment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityTagAssignment'
+    delete:
+      tags:
+        - EntityTagAssignments
+      operationId: deleteEntityTagAssignment
+      summary: Delete a tag assignment
+      description: |
+        Deletes one tag assignment. It is not idempotent: deleting an absent key fails with 404.
+      responses:
+        '200':
+          description: The assignment was deleted
+          content:
+            application/json:
+              schema: {}
+  /entity-tag-assignments/{entity_type}/{entity_name}/tags:
+    parameters:
+      - $ref: '#/components/parameters/TagEntityType'
+      - $ref: '#/components/parameters/TagEntityName'
+    get:
+      tags:
+        - EntityTagAssignments
+      operationId: listEntityTagAssignments
+      summary: List tag assignments
+      description: |
+        Lists the tag assignments made directly on one entity. Tags of the entity's parents or columns are not included.
+        There is no guarantee of a specific ordering of the elements in the array.
+      parameters:
+        - name: max_results
+          in: query
+          description: |+
+            Maximum number of assignments to return (page length).
+
+            If not set, the page length is set to a server configured value.
+            - when set to a value greater than 0, the page length is the minimum of this value and a server configured value;
+            - when set to 0, the page length is set to a server configured value;
+            - when set to a value less than 0, an invalid parameter error is returned;
+
+            Note: a page may be empty while `next_page_token` is present.
+          required: false
+          schema:
+            type: integer
+            format: int32
+        - name: page_token
+          in: query
+          description: Opaque token returned by a previous request. It must be included in the request to retrieve the next page of results (pagination).
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of assignments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListEntityTagAssignmentsResponse'
   /temporary-model-version-credentials:
     post:
       operationId: generateTemporaryModelVersionCredentials
@@ -1689,6 +1848,22 @@ paths:
           description: Not Implemented. The requested functionality is not supported.
 components:
   parameters:
+    TagEntityType:
+      name: entity_type
+      in: path
+      description: The entity type, one of `catalogs`, `schemas`, `tables`, `columns` or `volumes`
+      required: true
+      schema:
+        type: string
+    TagEntityName:
+      name: entity_name
+      in: path
+      description: |
+        The fully qualified name of the entity: `catalog`, `catalog.schema`, `catalog.schema.table`,
+        `catalog.schema.table.column` or `catalog.schema.volume`. A column name may contain `.`.
+      required: true
+      schema:
+        type: string
     IncludeBrowse:
       name: include_browse
       in: query
@@ -1748,6 +1923,63 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VolumeInfo'
+        next_page_token:
+          description: |
+            Opaque token to retrieve the next page of results. Absent if there are no more pages.
+            __page_token__ should be set to this value for the next request to retrieve the next page of results.
+          type: string
+    EntityTagAssignment:
+      type: object
+      description: One tag on one catalog, schema, table, column or volume.
+      properties:
+        entity_type:
+          description: The entity type, one of `catalogs`, `schemas`, `tables`, `columns` or `volumes`.
+          type: string
+        entity_name:
+          description: The fully qualified name of the entity.
+          type: string
+        tag_key:
+          description: The tag key, 1 to 256 characters, none of `. , - = / :`, without leading or trailing spaces.
+          type: string
+        tag_value:
+          description: The tag value, at most 256 characters, without leading or trailing spaces. Omitted or empty for a key-only tag.
+          type: string
+        update_time:
+          description: Output only; ignored in requests. The time of the last change, as an RFC 3339 timestamp in UTC.
+          type: string
+        updated_by:
+          description: Output only; ignored in requests. The principal that made the last change.
+          type: string
+    CreateEntityTagAssignment:
+      type: object
+      description: |
+        The request body of a create: the fields a caller sets on an `EntityTagAssignment`.
+        The output-only `update_time` and `updated_by` are not part of it, and a request that sends them
+        has them ignored.
+      required:
+        - entity_type
+        - entity_name
+        - tag_key
+      properties:
+        entity_type:
+          description: The entity type, one of `catalogs`, `schemas`, `tables`, `columns` or `volumes`.
+          type: string
+        entity_name:
+          description: The fully qualified name of the entity.
+          type: string
+        tag_key:
+          description: The tag key, 1 to 256 characters, none of `. , - = / :`, without leading or trailing spaces.
+          type: string
+        tag_value:
+          description: The tag value, at most 256 characters, without leading or trailing spaces. Omitted or empty for a key-only tag.
+          type: string
+    ListEntityTagAssignmentsResponse:
+      type: object
+      properties:
+        tag_assignments:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntityTagAssignment'
         next_page_token:
           description: |
             Opaque token to retrieve the next page of results. Absent if there are no more pages.
@@ -3025,6 +3257,7 @@ components:
         - USE SHARE
         - CREATE RECIPIENT
         - USE RECIPIENT
+        - APPLY TAG
       # NOTE: When adding a new enum, always add a new enum to the end of enum list, and
       #  corresponding description at the end of the description list. Both list must have the same
       #  order.
@@ -3057,6 +3290,7 @@ components:
         - 'USE SHARE: Required privilege on the metastore to list and read every share, not only the shares the user owns.'
         - 'CREATE RECIPIENT: Required privilege on the metastore to create an OpenSharing recipient.'
         - 'USE RECIPIENT: Required privilege on the metastore to list and read every recipient, not only the recipients the user owns.'
+        - 'APPLY TAG: Allows creating, updating and deleting tag assignments on a catalog, schema, table, column or volume. Grantable on a catalog, schema, table or volume; also requires the usage privileges on the object''s parents.'
     UpdatePermissions:
       type: object
       properties:

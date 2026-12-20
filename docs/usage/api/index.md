@@ -10,6 +10,7 @@ The Unity Catalog REST API allows you to manage and interact with Unity Catalog 
 - Schemas
 - Tables
 - Volumes
+- [Tags](tags.md)
 - Models
 - Functions
 

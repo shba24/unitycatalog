@@ -41,7 +41,8 @@ public class AuthorizeKeyLocator {
   private Source source;
   private String key;
 
-  // Custom value extractor, or null to look the value up by key. Only set on PAYLOAD locators.
+  // Custom value extractor, or null to look the value up by key. Set on PAYLOAD locators, and on
+  // PARAM locators whose extractor reads path parameters.
   private AuthorizeValueExtractor extractor;
 
   // For a resource key, the name of a non-resource variable that, when truthy, skips resolving this
@@ -123,13 +124,23 @@ public class AuthorizeKeyLocator {
     Param param = parameter.getAnnotation(Param.class);
     if (extractor != null) {
       // A custom extractor reads the value from the bound body, so the source is PAYLOAD (deferred
-      // to the gate converter) and no @Param may be present. A resource key takes its variable name
+      // to the gate converter). With @Param it reads the path parameters instead, which only an
+      // extractor that overrides extractFromPath can do. A resource key takes its variable name
       // from its securable type; a raw AuthorizeKey still needs a key to name its SpEL variable.
       if (param != null) {
-        throw new IllegalStateException(
-            "Authorization extractor on parameter "
-                + parameter.getName()
-                + " cannot be combined with @Param");
+        if (!readsPathParameters(extractor)) {
+          throw new IllegalStateException(
+              "Authorization extractor on parameter "
+                  + parameter.getName()
+                  + " cannot be combined with @Param");
+        }
+        return AuthorizeKeyLocator.builder()
+            .source(Source.PARAM)
+            .type(type)
+            .key(param.value())
+            .extractor(extractor)
+            .skipWhen(skipWhen)
+            .build();
       }
       if (type.isEmpty() && key.isEmpty()) {
         throw new IllegalStateException(
@@ -176,6 +187,15 @@ public class AuthorizeKeyLocator {
         .key(key)
         .skipWhen(skipWhen)
         .build();
+  }
+
+  private static boolean readsPathParameters(AuthorizeValueExtractor extractor) {
+    try {
+      return extractor.getClass().getMethod("extractFromPath", Map.class).getDeclaringClass()
+          != AuthorizeValueExtractor.class;
+    } catch (NoSuchMethodException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   /**

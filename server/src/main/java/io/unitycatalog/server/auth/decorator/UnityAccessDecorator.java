@@ -30,10 +30,13 @@ import io.unitycatalog.server.utils.ServerProperties;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
@@ -88,6 +91,20 @@ public class UnityAccessDecorator implements DecoratingHttpServiceFunction {
    */
   public static final AttributeKey<PayloadAuthorizer> PAYLOAD_AUTHORIZER =
       AttributeKey.valueOf(UnityAccessDecorator.class, "PAYLOAD_AUTHORIZER");
+
+  /**
+   * The resource ids this request was authorized on, as a {@code Map<SecurableType, UUID>} set on
+   * the request context once the authorization expression allows it, never on a denial. A handler
+   * that must act on exactly the objects that were checked reads it, so that a name that now
+   * resolves to another object (dropped and re-created) is not acted on. Not set when authorization
+   * is disabled, since this decorator is not installed then.
+   */
+  public static final AttributeKey<Map<SecurableType, UUID>> AUTHORIZED_RESOURCE_IDS =
+      AttributeKey.valueOf(UnityAccessDecorator.class, "AUTHORIZED_RESOURCE_IDS");
+
+  private static final Set<SecurableType> NAME_KEYED_TYPES =
+      EnumSet.of(
+          SecurableType.CATALOG, SecurableType.SCHEMA, SecurableType.TABLE, SecurableType.VOLUME);
 
   private final KeyMapper keyMapper;
   private final UserRepository userRepository;
@@ -179,12 +196,14 @@ public class UnityAccessDecorator implements DecoratingHttpServiceFunction {
     // Extract the query/path parameter values just by grabbing them from the request
     paramLocators.forEach(
         l -> {
-          String value =
-              ctx.pathParam(l.getKey()) != null
-                  ? ctx.pathParam(l.getKey())
-                  : ctx.queryParam(l.getKey());
+          Object value =
+              l.getExtractor() != null
+                  ? l.getExtractor().extractFromPath(ctx.pathParams())
+                  : ctx.pathParam(l.getKey()) != null
+                      ? ctx.pathParam(l.getKey())
+                      : ctx.queryParam(l.getKey());
           if (l.getType().isPresent()) {
-            resourceKeys.put(l.getType().get(), value);
+            putResourceKey(resourceKeys, l, value);
           } else {
             nonResourceValues.put(l.getVariableName(), value);
           }
@@ -200,6 +219,7 @@ public class UnityAccessDecorator implements DecoratingHttpServiceFunction {
       Map<SecurableType, UUID> resourceIds =
           mapResourceKeys(conditionalResourceLocators, resourceKeys, nonResourceValues);
       evaluateAction.runBeforeRequest(principal, expression, resourceIds, nonResourceValues);
+      ctx.setAttr(AUTHORIZED_RESOURCE_IDS, authorizedIds(resourceIds));
       // The method may still bind a body (e.g. updateCatalog authorizes on the "name" path param),
       // so the gate converter still runs and needs to be told the check is done.
       ctx.setAttr(PAYLOAD_AUTHORIZER, PayloadAuthorizer.NO_BODY_CHECK_REQUIRED);
@@ -584,7 +604,7 @@ public class UnityAccessDecorator implements DecoratingHttpServiceFunction {
         l -> {
           Object value = l.findPayloadValue(body, bodyMap);
           if (l.getType().isPresent()) {
-            resourceKeys.put(l.getType().get(), value);
+            putResourceKey(resourceKeys, l, value);
           } else {
             if (value != null && value.getClass().isEnum()) {
               // Convert enums to their string representation
@@ -597,6 +617,30 @@ public class UnityAccessDecorator implements DecoratingHttpServiceFunction {
     Map<SecurableType, UUID> resourceIds =
         mapResourceKeys(conditionalLocators, resourceKeys, nonResourceValues);
     evaluateAction.runBeforeRequest(principal, expression, resourceIds, nonResourceValues);
+    // The converter runs on the request's own context, which this callback has no parameter for.
+    ServiceRequestContext ctx = ServiceRequestContext.currentOrNull();
+    if (ctx != null) {
+      ctx.setAttr(AUTHORIZED_RESOURCE_IDS, authorizedIds(resourceIds));
+    }
+  }
+
+  private static Map<SecurableType, UUID> authorizedIds(Map<SecurableType, UUID> resourceIds) {
+    return Collections.unmodifiableMap(new HashMap<>(resourceIds));
+  }
+
+  /**
+   * Records the value of a resource locator. An extractor that finds no value for a catalog,
+   * schema, table or volume key returns null to say the key does not apply to this request, so it
+   * is left out and {@link KeyMapper} never sees it. Every other null is kept: it is meaningful for
+   * the other key types (e.g. an external location the request does not name).
+   */
+  private static void putResourceKey(
+      Map<SecurableType, Object> resourceKeys, AuthorizeKeyLocator locator, Object value) {
+    SecurableType type = locator.getType().get();
+    if (value == null && locator.getExtractor() != null && NAME_KEYED_TYPES.contains(type)) {
+      return;
+    }
+    resourceKeys.put(type, value);
   }
 
   /**

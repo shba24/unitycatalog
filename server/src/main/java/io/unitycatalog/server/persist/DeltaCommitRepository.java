@@ -16,6 +16,7 @@ import io.unitycatalog.server.model.DeltaGetCommits;
 import io.unitycatalog.server.model.DeltaGetCommitsResponse;
 import io.unitycatalog.server.model.DeltaMetadata;
 import io.unitycatalog.server.model.TableType;
+import io.unitycatalog.server.persist.ColumnTagReconciler.ColumnKey;
 import io.unitycatalog.server.persist.dao.ColumnInfoDAO;
 import io.unitycatalog.server.persist.dao.DeltaCommitDAO;
 import io.unitycatalog.server.persist.dao.PropertyDAO;
@@ -1367,6 +1368,13 @@ public class DeltaCommitRepository {
     if (metadata.getSchema() != null) {
       // Update columns - clear existing and add new to trigger orphan removal
       List<ColumnInfoDAO> newColumns = ColumnInfoDAO.fromList(metadata.getSchema().getColumns());
+      // This path matches columns by name only, even on a table with column mapping, so a renamed
+      // column counts as dropped.
+      ColumnTagReconciler.reconcile(
+          session,
+          tableId,
+          tableInfoDAO.getColumns().stream().map(c -> ColumnKey.named(c.getName())).toList(),
+          newColumns.stream().map(c -> ColumnKey.named(c.getName())).toList());
       tableInfoDAO.getColumns().clear();
       session.flush(); // Flush to ensure old columns are deleted before adding new ones
       newColumns.forEach(
