@@ -25,6 +25,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
@@ -153,6 +155,10 @@ public final class SchemaMigrator implements AutoCloseable {
   private final String[] locations;
   private final List<JavaMigration> javaSteps;
   private final HikariDataSource ownedPool; // null: the caller's pool
+  // Read once: the build fixes the steps and their effect files, and an upgrade checks the schema
+  // against the effect schemas before each step.
+  private Map<String, String> stepScriptNames;
+  private final Map<String, SchemaSnapshot> expectedSchemas = new HashMap<>();
 
   /**
    * A migrator with its own small pool on the database of {@code hibernateProperties}, which {@link
@@ -1252,12 +1258,7 @@ public final class SchemaMigrator implements AutoCloseable {
    * Java migration step an empty string.
    */
   private String stepScript(String step) {
-    String script =
-        resolvedSteps(flyway().load().info()).stream()
-            .filter(m -> m.getVersion().getVersion().equals(step))
-            .map(MigrationInfo::getScript)
-            .findFirst()
-            .orElseThrow();
+    String script = Optional.ofNullable(stepScriptNames().get(step)).orElseThrow();
     if (!script.endsWith(".sql")) {
       UniqueKeyMigration declared = declaredStep(step);
       return declared == null ? "" : String.join(";\n", declared.statements());
@@ -1651,7 +1652,7 @@ public final class SchemaMigrator implements AutoCloseable {
     MigrationInfoService info = flyway().load().info();
     String recorded =
         tableNamesLowerCase().contains(track.historyTable()) ? recordedVersion(info) : null;
-    return stepVersions(info).stream()
+    return steps().stream()
         .filter(
             step ->
                 recorded == null
@@ -1810,15 +1811,20 @@ public final class SchemaMigrator implements AutoCloseable {
 
   /** This build's steps, by version, oldest first. */
   List<String> steps() {
-    return stepVersions(flyway().load().info());
+    return List.copyOf(stepScriptNames().keySet());
   }
 
-  private static List<String> stepVersions(MigrationInfoService info) {
-    return resolvedSteps(info).stream()
-        .map(MigrationInfo::getVersion)
-        .sorted()
-        .map(MigrationVersion::getVersion)
-        .toList();
+  /**
+   * The name of each step's script (Flyway's MigrationInfo#getScript), by version, oldest first.
+   */
+  private Map<String, String> stepScriptNames() {
+    if (stepScriptNames == null) {
+      stepScriptNames = new LinkedHashMap<>();
+      resolvedSteps(flyway().load().info()).stream()
+          .sorted(Comparator.comparing(MigrationInfo::getVersion))
+          .forEach(m -> stepScriptNames.put(m.getVersion().getVersion(), m.getScript()));
+    }
+    return stepScriptNames;
   }
 
   /** The versioned steps that this build has. */
@@ -1837,6 +1843,10 @@ public final class SchemaMigrator implements AutoCloseable {
    * @throws IllegalStateException when an effect file is missing or does not fit
    */
   SchemaSnapshot expected(String version) {
+    return expectedSchemas.computeIfAbsent(version, this::addUpEffects);
+  }
+
+  private SchemaSnapshot addUpEffects(String version) {
     MigrationVersion upTo = MigrationVersion.fromVersion(version);
     SchemaSnapshot schema = SchemaSnapshot.NONE;
     for (String step : steps()) {
