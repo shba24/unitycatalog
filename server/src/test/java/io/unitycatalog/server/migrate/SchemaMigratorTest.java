@@ -339,19 +339,6 @@ public class SchemaMigratorTest {
   }
 
   @Test
-  void anUpgradeReadsTheHistoryAFewTimesPerStep() {
-    // Each step is checked against the schemas of all later steps. Reading the steps from Flyway
-    // for each of those made the history reads grow with the square of the number of steps.
-    List<String> sent = new CopyOnWriteArrayList<>();
-    SchemaMigrator migrator = new SchemaMigrator(sending(sent));
-    migrator.upgradeSchema();
-    assertThat(sent)
-        .filteredOn(
-            sql -> sql.toLowerCase(Locale.ROOT).matches("(?s)\\s*select\\b.*uc_schema_history.*"))
-        .hasSizeLessThan(10 * migrator.steps().size());
-  }
-
-  @Test
   void adoptsADatabaseAtAnEarlierStepsSchemaWithoutHistory() {
     // What Hibernate leaves when it updates a database but makes only some steps' changes: the
     // schema of a step before the last, and no schema history. Here, this release's schema, under

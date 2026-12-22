@@ -155,11 +155,10 @@ public final class SchemaMigrator implements AutoCloseable {
   private final String[] locations;
   private final List<JavaMigration> javaSteps;
   private final HikariDataSource ownedPool; // null: the caller's pool
-  // From the classpath, so they stay the same for this migrator: read once. A run checks each step
-  // against the schemas of all later ones, which otherwise loads Flyway and reads the effect files
-  // again for every pair. The steps' scripts, by version, oldest first.
-  private volatile Map<String, String> stepScripts;
-  private final Map<String, SchemaSnapshot> expectedSchemas = new ConcurrentHashMap<>();
+  // Read once: the build fixes the steps and their effect files, and an upgrade checks the schema
+  // against the effect schemas before each step.
+  private Map<String, String> stepScriptNames;
+  private final Map<String, SchemaSnapshot> expectedSchemas = new HashMap<>();
 
   /**
    * A migrator with its own small pool on the database of {@code hibernateProperties}, which {@link
@@ -1259,7 +1258,7 @@ public final class SchemaMigrator implements AutoCloseable {
    * Java migration step an empty string.
    */
   private String stepScript(String step) {
-    String script = Optional.ofNullable(stepScripts().get(step)).orElseThrow();
+    String script = Optional.ofNullable(stepScriptNames().get(step)).orElseThrow();
     if (!script.endsWith(".sql")) {
       UniqueKeyMigration declared = declaredStep(step);
       return declared == null ? "" : String.join(";\n", declared.statements());
@@ -1653,7 +1652,7 @@ public final class SchemaMigrator implements AutoCloseable {
     MigrationInfoService info = flyway().load().info();
     String recorded =
         tableNamesLowerCase().contains(track.historyTable()) ? recordedVersion(info) : null;
-    return stepVersions(info).stream()
+    return steps().stream()
         .filter(
             step ->
                 recorded == null
@@ -1812,28 +1811,20 @@ public final class SchemaMigrator implements AutoCloseable {
 
   /** This build's steps, by version, oldest first. */
   List<String> steps() {
-    return List.copyOf(stepScripts().keySet());
+    return List.copyOf(stepScriptNames().keySet());
   }
 
-  private Map<String, String> stepScripts() {
-    Map<String, String> scripts = stepScripts;
-    if (scripts == null) {
-      Map<String, String> resolved = new LinkedHashMap<>();
+  /**
+   * The name of each step's script (Flyway's MigrationInfo#getScript), by version, oldest first.
+   */
+  private Map<String, String> stepScriptNames() {
+    if (stepScriptNames == null) {
+      stepScriptNames = new LinkedHashMap<>();
       resolvedSteps(flyway().load().info()).stream()
           .sorted(Comparator.comparing(MigrationInfo::getVersion))
-          .forEach(m -> resolved.put(m.getVersion().getVersion(), m.getScript()));
-      scripts = Collections.unmodifiableMap(resolved);
-      stepScripts = scripts;
+          .forEach(m -> stepScriptNames.put(m.getVersion().getVersion(), m.getScript()));
     }
-    return scripts;
-  }
-
-  private static List<String> stepVersions(MigrationInfoService info) {
-    return resolvedSteps(info).stream()
-        .map(MigrationInfo::getVersion)
-        .sorted()
-        .map(MigrationVersion::getVersion)
-        .toList();
+    return stepScriptNames;
   }
 
   /** The versioned steps that this build has. */

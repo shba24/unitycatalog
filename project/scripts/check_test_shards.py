@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """Checks that the shards of a CI test run together ran every suite once.
 
-usage: check_test_shards.py <dir> <database>:<shards>[,...] [<suite that must run without skips> ...]
+usage:
+  check_test_shards.py <dir> <database>:<shards>[,...] [<suite that must run without skips> ...]
 
 <dir> holds one directory per shard job, named test-shard-<database>-<i> for i from 1 to the
-database's number of shards, each with the files the
-job's TEST_SHARD run wrote (target/test-shard/<project>.all and .mine, see
-project/TestParallelization.scala) and its JUnit reports (TEST-<suite>.xml). For each database, every
-shard must list the same suites for a project, each suite must be in exactly one shard, and that
-shard must have its report. Each named suite must have run tests and skipped none, on every database.
+database's number of shards. Each holds the suite lists its TEST_SHARD run wrote
+(target/test-shard/<project>.all and .mine, see project/TestParallelization.scala) and its JUnit
+reports (TEST-<suite>.xml). For each database, every shard must list the same suites for a
+project, and each suite must be in exactly one shard's list, which must have its report while no
+other shard does. Each named suite must have run tests and skipped none, on every database.
 """
 
 import re
 import sys
-import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
+from xml.etree import ElementTree
 
 SHARD_DIR = re.compile(r"test-shard-(.+)-(\d+)")
 
@@ -26,27 +27,27 @@ def read_suites(path):
 
 def reports(shard):
     """The JUnit reports under the shard's directory, by suite."""
-    found = {}
-    for report in shard.rglob("TEST-*.xml"):
-        found[report.name[len("TEST-"):-len(".xml")]] = report
-    return found
+    return {report.stem[len("TEST-"):]: report for report in shard.rglob("TEST-*.xml")}
 
 
 def check(root, expected, required):
     """Returns the problems found under root, one line each; expected maps database to shards."""
     problems = []
     shards = defaultdict(list)
+    indexes = defaultdict(set)
     for shard in sorted(path for path in root.iterdir() if path.is_dir()):
         match = SHARD_DIR.fullmatch(shard.name)
         if not match:
             problems.append(f"{shard.name}: not a test-shard-<database>-<i> directory")
             continue
         shards[match.group(1)].append(shard)
+        indexes[match.group(1)].add(int(match.group(2)))
     for database, count in sorted(expected.items()):
-        present = {SHARD_DIR.fullmatch(shard.name).group(2) for shard in shards.get(database, [])}
         for index in range(1, count + 1):
-            if str(index) not in present:
+            if index not in indexes[database]:
                 problems.append(f"{database}: shard {index} of {count} has no output")
+        for index in sorted(i for i in indexes[database] if not 1 <= i <= count):
+            problems.append(f"{database}: shard {index} is not one of the {count} expected")
     for database in sorted(set(shards) - set(expected)):
         problems.append(f"{database}: shards of a database that is not expected")
 
@@ -56,8 +57,12 @@ def check(root, expected, required):
         found = {}
         for shard in database_shards:
             found[shard.name] = reports(shard)
-            for listing in shard.rglob("test-shard/*.all"):
-                project = listing.name[: -len(".all")]
+            listings = sorted(shard.rglob("test-shard/*.all"))
+            if not listings:
+                # Without TEST_SHARD, sbt writes none and the shard ran every suite.
+                problems.append(f"{database}: {shard.name} wrote no suite lists")
+            for listing in listings:
+                project = listing.stem
                 everything[project][shard.name] = read_suites(listing)
                 mine = listing.with_suffix(".mine")
                 for suite in read_suites(mine) if mine.exists() else set():
@@ -67,6 +72,14 @@ def check(root, expected, required):
                     owner[project, suite] = shard.name
                     if suite not in found[shard.name]:
                         problems.append(f"{database}: {suite} has no report in {shard.name}")
+
+        # A shard that ran a suite another shard owns did not keep to its share.
+        owners = {suite: shard for (_, suite), shard in owner.items()}
+        for name, shard_reports in sorted(found.items()):
+            for suite in sorted(set(shard_reports) & set(owners)):
+                if owners[suite] != name:
+                    problems.append(
+                        f"{database}: {suite} ran in {name} too, which is not its shard")
 
         names = {shard.name for shard in database_shards}
         for project, listings in sorted(everything.items()):
@@ -88,7 +101,7 @@ def check(root, expected, required):
             if report is None:
                 problems.append(f"{database}: {suite} did not run: no test report")
                 continue
-            testsuite = ET.parse(report).getroot()
+            testsuite = ElementTree.parse(report).getroot()
             if int(testsuite.get("tests", "0")) == 0:
                 problems.append(f"{database}: {suite} ran no tests")
             if int(testsuite.get("skipped", "0")) != 0:

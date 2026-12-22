@@ -20,9 +20,9 @@ import scala.util.Try
  * gets its own java.io.tmpdir under the project's target directory.
  *
  * TEST_SHARD=i/n (1 <= i <= n) keeps only the i-th of n shards of each project's suites, split the
- * same way, so that n CI jobs together run every suite once (`shardSettings`, on every project).
- * Every job must see the same suites and TEST_DURATIONS_FILE; durations only change the balance,
- * not which suites run.
+ * same way, so that n CI jobs together run every suite once (`shardSettings`, on every project
+ * with commonSettings). Every job must see the same suites and TEST_DURATIONS_FILE: durations
+ * decide which shard runs a suite, not whether it runs.
  */
 object TestParallelization {
 

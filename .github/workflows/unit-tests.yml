@@ -103,12 +103,52 @@ jobs:
         # connector's Iceberg suites are not compiled there; they run on the Spark 4.0 and 4.1 rows.
         # Keep the shard counts the same as tests-complete expects.
         include:
-          - {validation-mode: server-tests, test-shard: "1/2", spark-version: "4.0.0", delta-version: "4.4.1", test-database: "H2", non-blocking: false, spark-source-build: false}
-          - {validation-mode: server-tests, test-shard: "2/2", spark-version: "4.0.0", delta-version: "4.4.1", test-database: "H2", non-blocking: false, spark-source-build: false}
-          - {validation-mode: server-tests, test-shard: "1/2", spark-version: "4.2.0", delta-version: "4.4.1", test-database: "POSTGRES_18", java-version: "25", non-blocking: false, spark-source-build: false}
-          - {validation-mode: server-tests, test-shard: "2/2", spark-version: "4.2.0", delta-version: "4.4.1", test-database: "POSTGRES_18", java-version: "25", non-blocking: false, spark-source-build: false}
-          - {validation-mode: server-tests, test-shard: "1/2", spark-version: "4.0.0", delta-version: "4.4.1", test-database: "MYSQL_8", java-version: "21", non-blocking: false, spark-source-build: false}
-          - {validation-mode: server-tests, test-shard: "2/2", spark-version: "4.0.0", delta-version: "4.4.1", test-database: "MYSQL_8", java-version: "21", non-blocking: false, spark-source-build: false}
+          - validation-mode: server-tests
+            test-shard: "1/2"
+            spark-version: "4.0.0"
+            delta-version: "4.4.1"
+            test-database: "H2"
+            non-blocking: false
+            spark-source-build: false
+          - validation-mode: server-tests
+            test-shard: "2/2"
+            spark-version: "4.0.0"
+            delta-version: "4.4.1"
+            test-database: "H2"
+            non-blocking: false
+            spark-source-build: false
+          - validation-mode: server-tests
+            test-shard: "1/2"
+            spark-version: "4.2.0"
+            delta-version: "4.4.1"
+            test-database: "POSTGRES_18"
+            java-version: "25"
+            non-blocking: false
+            spark-source-build: false
+          - validation-mode: server-tests
+            test-shard: "2/2"
+            spark-version: "4.2.0"
+            delta-version: "4.4.1"
+            test-database: "POSTGRES_18"
+            java-version: "25"
+            non-blocking: false
+            spark-source-build: false
+          - validation-mode: server-tests
+            test-shard: "1/2"
+            spark-version: "4.0.0"
+            delta-version: "4.4.1"
+            test-database: "MYSQL_8"
+            java-version: "21"
+            non-blocking: false
+            spark-source-build: false
+          - validation-mode: server-tests
+            test-shard: "2/2"
+            spark-version: "4.0.0"
+            delta-version: "4.4.1"
+            test-database: "MYSQL_8"
+            java-version: "21"
+            non-blocking: false
+            spark-source-build: false
           - spark-version: "4.0.0"
             delta-version: "4.4.1"
             validation-mode: "spark-tests"
@@ -161,19 +201,20 @@ jobs:
           delta-version: ${{ matrix.delta-version }}
           validation-mode: ${{ matrix.validation-mode }}
           # Rows without test-database pass an empty string, not the action's default, so fall back
-          # to H2 here; an empty value would skip the license check and fail the database lookup.
+          # to H2 here; an empty value would fail the database lookup.
           test-database: ${{ matrix.test-database || 'H2' }}
           use-spark-source-cache: ${{ matrix.spark-source-build }}
           # Rows without java-version pass an empty string, not the action's default, so fall back
           # to JDK 17 here.
           java-version: ${{ matrix.java-version || '17' }}
-          test-shard: ${{ matrix.test-shard || '1/1' }}
+          test-shard: ${{ matrix.test-shard }}
 
   # The server-tests shards of each database together must run every suite once, and the schema
   # step checks without skips: both classes skip their tests without UC_TEST_MIGRATION_CHECKS.
   tests-complete:
     needs: test
-    if: always()
+    # Also after a shard fails; not when the run is cancelled, which leaves shards without output.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     name: Server test shards ran every suite
     steps:
@@ -207,6 +248,7 @@ jobs:
           path: ~/.ivy2/cache
           key: license-ivy-${{ hashFiles('build.sbt', 'project/**.scala', 'project/**.sbt', 'project/build.properties') }}
           restore-keys: license-ivy-
+      # The versions of the first spark-tests row of the test matrix; keep them the same.
       - name: Run license check
         run: build/sbt -DsparkVersion=4.0.0 -DdeltaVersion=4.4.1 licenseCheck
 
