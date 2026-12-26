@@ -11,6 +11,7 @@ import com.google.api.client.testing.http.MockLowLevelHttpResponse;
 import com.google.auth.ServiceAccountSigner;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
+import io.unitycatalog.client.ApiClient;
 import io.unitycatalog.client.ApiException;
 import io.unitycatalog.client.api.CredentialsApi;
 import io.unitycatalog.client.api.ExternalLocationsApi;
@@ -24,6 +25,7 @@ import io.unitycatalog.client.model.PathOperation;
 import io.unitycatalog.client.model.SecurableType;
 import io.unitycatalog.client.model.TemporaryCredentials;
 import io.unitycatalog.client.model.UpdateCredentialRequest;
+import io.unitycatalog.server.base.ServerConfig;
 import io.unitycatalog.server.persist.model.Privileges;
 import io.unitycatalog.server.persist.secret.CredentialSecretStore;
 import io.unitycatalog.server.sdk.access.SdkAccessControlBaseCRUDTest;
@@ -250,5 +252,27 @@ public class GcpServiceAccountVendingTest extends SdkAccessControlBaseCRUDTest {
     assertPermissionDenied(() -> vend(unauthorizedTempCredsApi, path, PathOperation.PATH_READ));
     assertPermissionDenied(() -> vend(readerTempCredsApi, path, PathOperation.PATH_READ_WRITE));
     assertThat(fakeGoogle.urls).isEmpty();
+  }
+
+  @Test
+  public void testVendAfterRestartPopulatesServerEmailOnCredentialRead() throws Exception {
+    // The restart's teardown revokes the grants, so the restarted server runs without
+    // authorization.
+    serverProperties.setProperty(
+        ServerProperties.Property.AUTHORIZATION_ENABLED.getKey(), "disable");
+    restartServer();
+    ApiClient client =
+        TestUtils.createApiClient(
+            new ServerConfig(serverConfig.getServerUrl(), adminConfig.getAuthToken()));
+    TemporaryCredentials creds =
+        vend(
+            new TemporaryCredentialsApi(client), LOCATION_URL + "/table1", PathOperation.PATH_READ);
+    assertThat(creds.getGcpOauthToken().getOauthToken()).isEqualTo("downscoped-sa-token");
+    assertThat(
+            new CredentialsApi(client)
+                .getCredential(CREDENTIAL_NAME)
+                .getGcpServiceAccount()
+                .getUnityCatalogServiceAccountEmail())
+        .isEqualTo(MASTER_SA_EMAIL);
   }
 }
