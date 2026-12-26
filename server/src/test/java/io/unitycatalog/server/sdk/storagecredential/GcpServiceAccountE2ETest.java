@@ -150,4 +150,29 @@ public class GcpServiceAccountE2ETest extends BaseServerTest {
 
     credentialOperations.deleteCredential("gcs_sa_no_master", Optional.empty());
   }
+
+  @Test
+  public void testUnresolvedMasterEmailMatchesHttpResponseSchema() throws Exception {
+    activeAdc.set(
+        () -> GoogleCredentials.create(new AccessToken("user-tok", new Date(Long.MAX_VALUE))));
+    credentialOperations.createCredential(
+        new CreateCredentialRequest()
+            .name("gcs_sa_schema")
+            .purpose(CredentialPurpose.STORAGE)
+            .gcpServiceAccount(new GcpServiceAccountRequest().serviceAccountEmail(DATA_SA_EMAIL)));
+
+    HttpResponse<String> response =
+        HttpClient.newHttpClient()
+            .send(
+                HttpRequest.newBuilder(
+                        URI.create(
+                            serverConfig.getServerUrl()
+                                + "/api/2.1/unity-catalog/credentials/gcs_sa_schema"))
+                    .GET()
+                    .build(),
+                HttpResponse.BodyHandlers.ofString());
+    assertThat(response.statusCode()).isEqualTo(200);
+    // The schema declares a non-nullable string, so the field must be omitted, not null.
+    assertThat(response.body()).doesNotContain("\"unity_catalog_service_account_email\":null");
+  }
 }
