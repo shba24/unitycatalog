@@ -236,6 +236,25 @@ public class UnityCatalogCliTest {
         .contains("\"gcp_service_account\":{\"service_account_email\":\"" + updatedEmail + "\"}");
   }
 
+  @Test
+  public void testKeylessCreateDocumentationPassesEmailToCli() throws Exception {
+    java.nio.file.Path dir = java.nio.file.Paths.get("").toAbsolutePath();
+    while (!java.nio.file.Files.exists(dir.resolve("docs/usage/cli.md"))) {
+      dir = dir.getParent();
+    }
+    String doc = java.nio.file.Files.readString(dir.resolve("docs/usage/cli.md"));
+    int start = doc.indexOf("bin/uc credential create", doc.indexOf("keyless Credential"));
+    String command = doc.substring(start, doc.indexOf("\n```", start));
+    command = command.replace("bin/uc", "printf '%s\\n'").replace("<name>", "gcs_sa");
+    command = command.replace("<service-account-email>", "sa@p.iam.gserviceaccount.com");
+    Process p = new ProcessBuilder("bash", "-c", command).redirectErrorStream(true).start();
+    String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    p.waitFor();
+    assertThat(out)
+        .contains("--gcp_service_account_email")
+        .contains("sa@p.iam.gserviceaccount.com");
+  }
+
   private JsonNode runCli(String serverPath, String... args) {
     String serverUrl = "http://127.0.0.1:" + server.getAddress().getPort() + serverPath;
     return TestUtils.executeCliCommand(
