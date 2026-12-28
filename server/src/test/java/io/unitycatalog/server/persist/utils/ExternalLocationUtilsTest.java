@@ -1034,6 +1034,37 @@ public class ExternalLocationUtilsTest {
         NormalizedURL.from(external + "/%61"), CredentialContext.READ_ONLY, CredentialUse.SERVER);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"#frag", "?query"})
+  public void externalStorageSeesManagedStorageWithQueryOrFragmentAndNoEscape(String suffix) {
+    String external = "s3://bucket/external";
+    session.beginTransaction();
+    session.persist(
+        ExternalLocationDAO.builder()
+            .id(UUID.randomUUID())
+            .name("external")
+            .url(external)
+            .credentialId(createCredential())
+            .build());
+    session.persist(
+        CatalogInfoDAO.builder()
+            .id(UUID.randomUUID())
+            .name("catalog_" + UUID.randomUUID())
+            .storageLocation(
+                external + "/q" + suffix + "/__unitystorage/catalogs/" + UUID.randomUUID())
+            .createdAt(new Date())
+            .build());
+    session.getTransaction().commit();
+
+    session.beginTransaction();
+    NormalizedURL url = NormalizedURL.from(external + "/q/sub");
+    assertManagedStorageOverlap(
+        url,
+        ErrorCode.INVALID_ARGUMENT,
+        () -> ExternalLocationUtils.validateExternalStorageAvailable(session, url));
+    session.getTransaction().commit();
+  }
+
   private static void assertManagedStorageOverlap(
       NormalizedURL url, ErrorCode errorCode, ThrowingCallable call) {
     assertThatThrownBy(call)
