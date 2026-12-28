@@ -1034,6 +1034,39 @@ public class ExternalLocationUtilsTest {
         NormalizedURL.from(external + "/%61"), CredentialContext.READ_ONLY, CredentialUse.SERVER);
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"abfss://c@account.dfs.core.windows.net"})
+  public void nonObjectStoreExternalStorageIgnoresManagedStorageAliases(String root) {
+    String external = root + "/external";
+    session.beginTransaction();
+    session.persist(
+        ExternalLocationDAO.builder()
+            .id(UUID.randomUUID())
+            .name("external")
+            .url(external)
+            .credentialId(createCredential())
+            .build());
+    session.persist(
+        CatalogInfoDAO.builder()
+            .id(UUID.randomUUID())
+            .name("catalog_" + UUID.randomUUID())
+            .storageLocation(external + "/a/%2E%2E/b/__unitystorage/catalogs/" + UUID.randomUUID())
+            .createdAt(new Date())
+            .build());
+    session.getTransaction().commit();
+    CloudCredentialVendor cloudVendor = mock();
+    when(cloudVendor.vendCredential(any())).thenAnswer(call -> new TemporaryCredentials());
+    StorageCredentialVendor vendor =
+        new StorageCredentialVendorImpl(
+            cloudVendor, externalLocationUtils, mock(ServerProperties.class));
+
+    NormalizedURL url = NormalizedURL.from(external + "/b");
+    session.beginTransaction();
+    ExternalLocationUtils.validateExternalStorageAvailable(session, url);
+    session.getTransaction().commit();
+    vendor.vendCredential(url, CredentialContext.READ_ONLY, CredentialUse.CLIENT);
+  }
+
   private static void assertManagedStorageOverlap(
       NormalizedURL url, ErrorCode errorCode, ThrowingCallable call) {
     assertThatThrownBy(call)
