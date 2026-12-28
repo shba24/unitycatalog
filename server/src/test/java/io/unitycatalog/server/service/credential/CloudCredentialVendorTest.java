@@ -151,6 +151,22 @@ public class CloudCredentialVendorTest {
     verifyNoInteractions(externalLocationUtils);
   }
 
+  @Test
+  public void testClientSnapshotVendChecksManagedStorageAlias() {
+    reset(externalLocationUtils);
+    CloudCredentialVendor cloud = Mockito.mock(CloudCredentialVendor.class);
+    when(cloud.vendCredential(any())).thenReturn(new TemporaryCredentials());
+    StorageCredentialVendor vendor =
+        new StorageCredentialVendorImpl(
+            cloud, externalLocationUtils, serverProperties, s3BucketRegions);
+    NormalizedURL path = NormalizedURL.from("gs://bucket/table");
+
+    vendor.vendCredential(
+        path, CredentialContext.READ_ONLY, CredentialUse.CLIENT, Optional.empty());
+
+    verify(externalLocationUtils).validateNoManagedStorageAlias(path);
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   public void testRegistrationUsesS3LocationSnapshotWithoutAnotherLookup(boolean isPathStyle) {
