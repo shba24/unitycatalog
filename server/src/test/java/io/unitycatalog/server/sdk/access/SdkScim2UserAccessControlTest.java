@@ -64,7 +64,8 @@ public class SdkScim2UserAccessControlTest extends SdkAccessControlBaseCRUDTest 
     assertThat(fetchedUser.getId()).isEqualTo(otherUser.getId());
     assertThat(fetchedUser.getEmails().get(0).getValue()).isEqualTo(OTHER_USER);
 
-    // The email carries type "work", so Entra's filter on it finds the user, and only that user.
+    // A filter sees the stored email as the work email, so Entra's lookup finds the user, and only
+    // that user.
     // {filter, expected matches}; a compound filter keeps its tail outside the brackets.
     String[][] filters = {
       {"emails[type eq \"work\"].value eq \"" + OTHER_USER + "\"", "1"},
@@ -535,6 +536,10 @@ public class SdkScim2UserAccessControlTest extends SdkAccessControlBaseCRUDTest 
         "primary@e.test"
       },
       {
+        "\"emails\":[{\"value\":\"primary-home@e.test\",\"type\":\"home\",\"primary\":true}],",
+        "primary-home@e.test"
+      },
+      {
         "\"emails\":[{\"value\":\"first@e.test\"},{\"value\":\"x@e.test\",\"type\":\"home\"}],",
         "first@e.test"
       },
@@ -547,7 +552,10 @@ public class SdkScim2UserAccessControlTest extends SdkAccessControlBaseCRUDTest 
         assertScimBadRequest(post, "A user needs at least one entry in emails.");
       } else {
         assertThat(post.statusCode()).as(c[0]).isEqualTo(201);
-        assertThat(MAPPER.readTree(post.body()).get("userName").asText()).as(c[0]).isEqualTo(c[1]);
+        JsonNode user = MAPPER.readTree(post.body());
+        assertThat(user.get("userName").asText()).as(c[0]).isEqualTo(c[1]);
+        // Only the address is stored, so the response states no type for it.
+        assertThat(user.get("emails").get(0).has("type")).as(c[0]).isFalse();
       }
     }
   }

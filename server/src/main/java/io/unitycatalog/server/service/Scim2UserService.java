@@ -136,7 +136,7 @@ public class Scim2UserService implements ScimService {
     int firstIndex = Math.max(startIndex.orElse(1), 1);
     UserPage matches =
         userRepository.listUsers(
-            m -> match(filterEvaluator, userFilter, asUserResource(m)),
+            m -> match(filterEvaluator, userFilter, asFilteredUser(m)),
             firstIndex - 1,
             Math.min(Math.max(count.orElse(DEFAULT_COUNT), 0), MAX_COUNT));
     List<UserResource> userResourcesList =
@@ -531,6 +531,17 @@ public class Scim2UserService implements ScimService {
       case LESS_OR_EQUAL -> Filter.le(path, value);
       default -> filter;
     };
+  }
+
+  /**
+   * The user a filter is evaluated against. Only the address of the email is stored, not its type,
+   * so a filter sees it as the work email: Entra looks a user up with {@code emails[type eq
+   * "work"].value eq "x"}. Responses state no type.
+   */
+  private static UserResource asFilteredUser(User user) {
+    UserResource userResource = asUserResource(user);
+    userResource.getEmails().forEach(email -> email.setType("work"));
+    return userResource;
   }
 
   private boolean match(FilterEvaluator filterEvaluator, Filter userFilter, UserResource user) {
