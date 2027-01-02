@@ -1067,6 +1067,10 @@ public class SdkScim2GroupTest extends SdkAccessControlBaseCRUDTest {
     HttpResponse<String> created = send(okta, "POST", GROUPS_PATH, groupBody("okta-eng", null, a));
     String id = MAPPER.readTree(created.body()).get("id").asText();
     String path = GROUPS_PATH + "/" + id;
+    // The members the IdP posts are in the IdP's list only, not the admin's.
+    assertThat(sourceMembers(get(id).get(OWNER_SCHEMA), "adminMembers")).isEmpty();
+    assertThat(sourceMembers(get(id).get(OWNER_SCHEMA), "idpMembers"))
+        .containsExactly(a + " oa@localhost");
 
     // The admin adds b and a: a is then in both lists.
     assertThat(
