@@ -435,6 +435,7 @@ public class SdkScim2GroupTest extends SdkAccessControlBaseCRUDTest {
       assertThat(fetched.statusCode()).isEqualTo(200);
       JsonNode group = MAPPER.readTree(fetched.body());
       assertThat(group.has("members")).as(excluded).isFalse();
+      assertThat(sourceMembers(group.get(OWNER_SCHEMA), "adminMembers")).as(excluded).isEmpty();
       assertThat(group.get("displayName").asText()).isEqualTo("with-members");
     }
 
