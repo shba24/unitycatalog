@@ -1213,6 +1213,14 @@ public class SdkScim2GroupTest extends SdkAccessControlBaseCRUDTest {
     // The users are now members through the admin's list, but still not Okta's to name.
     assertOktaCannotNameAsMembers(okta, path, oktaUser, List.of(alice.getId(), entraUser));
     assertThat(memberIds(getAs(okta, id))).containsExactly(oktaUser);
+    // The docs say any PATCH naming another owner's user is a 400, a remove included.
+    HttpResponse<String> removal =
+        send(
+            okta,
+            "PATCH",
+            path,
+            patchBody(op("remove", "members[value eq \\\"" + entraUser + "\\\"]", null)));
+    assertThat(removal.statusCode()).as(removal.body()).isEqualTo(400);
     // Okta's PUT of its own list is not blocked by the admin's members.
     assertThat(send(okta, "PUT", path, groupBody("okta-eng", null, oktaUser)).statusCode())
         .isEqualTo(200);
