@@ -20,12 +20,14 @@ import com.unboundid.scim2.common.types.ETagConfig;
 import com.unboundid.scim2.common.types.FilterConfig;
 import com.unboundid.scim2.common.types.PatchConfig;
 import com.unboundid.scim2.common.types.ResourceTypeResource;
+import com.unboundid.scim2.common.types.ResourceTypeResource.SchemaExtension;
 import com.unboundid.scim2.common.types.SchemaResource;
 import com.unboundid.scim2.common.types.ServiceProviderConfigResource;
 import com.unboundid.scim2.common.types.SortConfig;
 import io.unitycatalog.server.auth.annotation.AuthorizeExpression;
 import io.unitycatalog.server.auth.annotation.AuthorizeResourceKey;
 import io.unitycatalog.server.exception.Scim2RuntimeException;
+import io.unitycatalog.server.utils.Scim2Utils;
 import java.net.URI;
 import java.util.Collection;
 import java.util.List;
@@ -65,6 +67,7 @@ public class Scim2DiscoveryService implements ScimService {
       indexById(
           List.of(
               schema(
+                  CORE_SCHEMA + "User",
                   "User",
                   string("userName"),
                   complex("name", string("givenName"), string("familyName"), string("formatted")),
@@ -73,11 +76,20 @@ public class Scim2DiscoveryService implements ScimService {
                   bool("active"),
                   string("externalId")),
               schema(
+                  CORE_SCHEMA + "Group",
                   "Group",
                   string("displayName"),
                   complex("members", string("value"), string("display"), reference("$ref"))
                       .multiValued(),
-                  string("externalId"))));
+                  string("externalId")),
+              // The extension Scim2Utils adds to every user and group. The server sets it, and
+              // only the admin sees the two member lists of a group.
+              schema(
+                  Scim2Utils.OWNER_SCHEMA,
+                  "Owner",
+                  string("owner").readOnly(),
+                  ownerMembers("idpMembers"),
+                  ownerMembers("adminMembers"))));
 
   @Get("/ServiceProviderConfig")
   @Produces("application/scim+json")
@@ -144,12 +156,17 @@ public class Scim2DiscoveryService implements ScimService {
 
   private static ResourceTypeResource resourceType(String name, String endpoint, String text) {
     return new ResourceTypeResource(
-        name, name, text, URI.create(endpoint), URI.create(CORE_SCHEMA + name), null);
+        name,
+        name,
+        text,
+        URI.create(endpoint),
+        URI.create(CORE_SCHEMA + name),
+        List.of(new SchemaExtension(URI.create(Scim2Utils.OWNER_SCHEMA), false)));
   }
 
-  private static SchemaResource schema(String name, AttributeBuilder... attributes) {
+  private static SchemaResource schema(String id, String name, AttributeBuilder... attributes) {
     return new SchemaResource(
-        CORE_SCHEMA + name,
+        id,
         name,
         name + " schema",
         java.util.Arrays.stream(attributes).map(AttributeBuilder::build).toList());
@@ -171,7 +188,11 @@ public class Scim2DiscoveryService implements ScimService {
     return new AttributeBuilder(name, Type.COMPLEX, subAttributes);
   }
 
-  /** One attribute of a schema; every attribute is optional, single-valued and writable. */
+  private static AttributeBuilder ownerMembers(String name) {
+    return complex(name, string("value"), string("display")).multiValued().readOnly();
+  }
+
+  /** One attribute of a schema; optional, single-valued and writable unless set otherwise. */
   private static final class AttributeBuilder {
     private final AttributeDefinition.Builder builder = new AttributeDefinition.Builder();
 
@@ -184,6 +205,11 @@ public class Scim2DiscoveryService implements ScimService {
 
     AttributeBuilder multiValued() {
       builder.setMultiValued(true);
+      return this;
+    }
+
+    AttributeBuilder readOnly() {
+      builder.setMutability(Mutability.READ_ONLY);
       return this;
     }
 

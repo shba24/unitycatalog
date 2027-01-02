@@ -671,6 +671,9 @@ that existed before the upgrade are owned by `admin`.
   provider's group the admin can add and remove members but not replace them (400): writing back the members it read
   would keep them after the identity provider removes them. Removing a member only the identity provider added
   changes nothing, as for any user who is not in the admin's list.
+- An identity provider can make only its own users members of its groups. A create, PUT or PATCH that names another
+  owner's user, such as one the admin created, is refused with 400 `Member is not an existing user`. The admin can add
+  any existing user to its own list, also on an identity provider's group.
 
 ### Try to log in with no user in the local database
 

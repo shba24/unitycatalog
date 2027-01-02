@@ -480,6 +480,9 @@ public class SdkScim2GroupTest extends SdkAccessControlBaseCRUDTest {
       endpoints.put(type.get("name").asText(), type.get("endpoint").asText());
       assertThat(type.get("schema").asText())
           .isEqualTo("urn:ietf:params:scim:schemas:core:2.0:" + type.get("name").asText());
+      // Users and groups list the Owner extension in "schemas", so each type declares it.
+      assertThat(type.path("schemaExtensions").toString())
+          .isEqualTo("[{\"schema\":\"" + OWNER_SCHEMA + "\",\"required\":false}]");
     }
     assertThat(endpoints)
         .containsExactly(Map.entry("Group", "/Groups"), Map.entry("User", "/Users"));
@@ -491,7 +494,7 @@ public class SdkScim2GroupTest extends SdkAccessControlBaseCRUDTest {
   public void testSchemas() {
     JsonNode schemas = discovery("/Schemas");
 
-    assertThat(schemas.get("totalResults").asInt()).isEqualTo(2);
+    assertThat(schemas.get("totalResults").asInt()).isEqualTo(3);
     Map<String, Set<String>> attributes = new java.util.TreeMap<>();
     for (JsonNode schema : schemas.get("Resources")) {
       Set<String> names = new java.util.TreeSet<>();
@@ -501,12 +504,16 @@ public class SdkScim2GroupTest extends SdkAccessControlBaseCRUDTest {
     assertThat(attributes)
         .containsOnlyKeys(
             "urn:ietf:params:scim:schemas:core:2.0:User",
-            "urn:ietf:params:scim:schemas:core:2.0:Group");
+            "urn:ietf:params:scim:schemas:core:2.0:Group",
+            OWNER_SCHEMA);
     assertThat(attributes.get("urn:ietf:params:scim:schemas:core:2.0:User"))
         .containsExactlyInAnyOrder(
             "userName", "name", "displayName", "emails", "active", "externalId");
     assertThat(attributes.get("urn:ietf:params:scim:schemas:core:2.0:Group"))
         .containsExactlyInAnyOrder("displayName", "members", "externalId");
+    assertThat(attributes.get(OWNER_SCHEMA))
+        .containsExactlyInAnyOrder("owner", "idpMembers", "adminMembers");
+    assertThat(discovery("/Schemas/" + OWNER_SCHEMA).get("name").asText()).isEqualTo("Owner");
     assertThat(
             discovery("/Schemas/urn:ietf:params:scim:schemas:core:2.0:Group").get("name").asText())
         .isEqualTo("Group");
@@ -1046,6 +1053,10 @@ public class SdkScim2GroupTest extends SdkAccessControlBaseCRUDTest {
     HttpResponse<String> created = send(okta, "POST", GROUPS_PATH, groupBody("okta-eng", null, a));
     String id = MAPPER.readTree(created.body()).get("id").asText();
     String path = GROUPS_PATH + "/" + id;
+    // The members the IdP posts are in the IdP's list only, not the admin's.
+    assertThat(sourceMembers(get(id).get(OWNER_SCHEMA), "adminMembers")).isEmpty();
+    assertThat(sourceMembers(get(id).get(OWNER_SCHEMA), "idpMembers"))
+        .containsExactly(a + " oa@localhost");
 
     // The admin adds b and a: a is then in both lists.
     assertThat(
