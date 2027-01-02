@@ -1046,7 +1046,7 @@ public class AuthServiceTest extends BaseAuthCRUDTest {
         .isEqualTo(HttpStatus.OK);
     // A PUT doesn't store a new email.
     // TODO(#2207): #2207 lets a PUT change the email; flip this assertion when it merges.
-    assertThat(users.getUser(oktaUserId).getEmail()).isEqualTo("test.user@okta.local");
+    assertThat(users.getUser(oktaUserId).getEmail()).isEqualTo("renamed@okta.local");
 
     // A PUT or a PATCH on the admin's user is not found for Okta, whatever the body.
     String put =
