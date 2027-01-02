@@ -129,7 +129,9 @@ paths:
       summary: Create a group
       description: |
         Creates a new group. The displayName must not be used by another group (409 otherwise),
-        and every member must be an existing user (400 otherwise, and nothing is created).
+        and every member must be an existing user (400 otherwise, and nothing is created). An
+        identity provider can name only users it owns; another owner's user is refused the same
+        way. The admin can name any existing user.
       requestBody:
         content:
           application/json:
@@ -208,7 +210,8 @@ paths:
       description: |
         Replaces the displayName, externalId and the caller's member list of the group; what the
         request leaves out is cleared. The other owner's members stay. The admin can't replace an
-        identity provider's group (403).
+        identity provider's group (403). An identity provider's members must be users it owns
+        (400 otherwise).
       requestBody:
         content:
           application/json:
@@ -231,7 +234,9 @@ paths:
         for remove), or replaces its displayName. The operations are applied together or not at all.
         A member change acts on the caller's own member list. On an identity provider's group the
         admin changes only its own list: it can add and remove members, but a replace of the
-        members is refused (400). Removing a member the admin did not add changes nothing.
+        members is refused (400). Removing a member the admin did not add changes nothing. A member
+        an identity provider adds must be a user it owns, and one the admin adds any existing user
+        (400 otherwise).
       requestBody:
         content:
           application/json:
