@@ -513,7 +513,15 @@ public class SdkScim2GroupTest extends SdkAccessControlBaseCRUDTest {
         .containsExactlyInAnyOrder("displayName", "members", "externalId");
     assertThat(attributes.get(OWNER_SCHEMA))
         .containsExactlyInAnyOrder("owner", "idpMembers", "adminMembers");
-    assertThat(discovery("/Schemas/" + OWNER_SCHEMA).get("name").asText()).isEqualTo("Owner");
+    JsonNode ownerSchema = discovery("/Schemas/" + OWNER_SCHEMA);
+    assertThat(ownerSchema.get("name").asText()).isEqualTo("Owner");
+    for (JsonNode attribute : ownerSchema.get("attributes")) {
+      String name = attribute.get("name").asText();
+      assertThat(attribute.get("mutability").asText()).as(name).isEqualTo("readOnly");
+      assertThat(attribute.get("multiValued").asBoolean())
+          .as(name)
+          .isEqualTo(!name.equals("owner"));
+    }
     assertThat(
             discovery("/Schemas/urn:ietf:params:scim:schemas:core:2.0:Group").get("name").asText())
         .isEqualTo("Group");
