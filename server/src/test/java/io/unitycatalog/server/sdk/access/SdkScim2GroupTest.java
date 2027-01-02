@@ -484,6 +484,9 @@ public class SdkScim2GroupTest extends SdkAccessControlBaseCRUDTest {
     assertThat(endpoints)
         .containsExactly(Map.entry("Group", "/Groups"), Map.entry("User", "/Users"));
     assertThat(discovery("/ResourceTypes/Group").get("endpoint").asText()).isEqualTo("/Groups");
+    // Responses list the Owner extension in "schemas", so discovery must declare it.
+    assertThat(discovery("/ResourceTypes/Group").path("schemaExtensions").toString())
+        .contains(OWNER_SCHEMA);
   }
 
   @Test
